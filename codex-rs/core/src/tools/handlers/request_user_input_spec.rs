@@ -157,6 +157,9 @@ pub(crate) fn normalize_request_user_input_tool_args(
 }
 
 pub fn request_user_input_tool_description(available_modes: &[ModeKind]) -> String {
+    if cfg!(windows) {
+        return "Request user input for one to three short questions and wait for the response. If the user does not respond within 10 minutes, the request times out and returns no answers.".to_string();
+    }
     let allowed_modes = format_allowed_modes(available_modes);
     format!(
         "Request user input for one to three short questions and wait for the response. This tool is only available in {allowed_modes}."

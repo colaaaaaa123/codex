@@ -5,6 +5,7 @@ codex_rust_crate(
     compile_data = [
         "web_run_compact_description.md",
         "web_run_description.md",
+        "web_run_description_windows.md",
     ],
     crate_name = "codex_web_search_extension",
 )

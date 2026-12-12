@@ -2772,6 +2772,11 @@ impl AuthManager {
         })
     }
 
+    /// Codex home directory used for authentication storage.
+    pub fn codex_home(&self) -> &Path {
+        &self.codex_home
+    }
+
     /// Current cached auth (clone) without attempting a refresh.
     pub fn auth_cached(&self) -> Option<CodexAuth> {
         self.inner

@@ -1,12 +1,101 @@
 //! TUI token usage models and display formatting.
 
 use std::fmt;
+#[cfg(windows)]
+use std::time::Duration;
 
+#[cfg(windows)]
+use crate::status::format_tokens_compact;
 use codex_protocol::num_format::format_with_separators;
 use serde::Deserialize;
 use serde::Serialize;
 
 const BASELINE_TOKENS: i64 = 12000;
+
+#[cfg(windows)]
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct TurnThroughput {
+    output_tokens: i64,
+    elapsed: Duration,
+}
+
+#[cfg(windows)]
+impl TurnThroughput {
+    pub(crate) fn new(output_tokens: i64, elapsed: Duration) -> Option<Self> {
+        (output_tokens > 0 && !elapsed.is_zero()).then_some(Self {
+            output_tokens,
+            elapsed,
+        })
+    }
+}
+
+#[cfg(windows)]
+impl fmt::Display for TurnThroughput {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "Avg {:.1} tok/s · {} out",
+            self.output_tokens as f64 / self.elapsed.as_secs_f64(),
+            format_tokens_compact(self.output_tokens)
+        )
+    }
+}
+
+#[cfg(windows)]
+#[derive(Debug)]
+struct ActiveTurnThroughput {
+    turn_id: String,
+    baseline_output_tokens: Option<i64>,
+    output_tokens: i64,
+}
+
+#[cfg(windows)]
+#[derive(Debug, Default)]
+pub(crate) struct TurnThroughputState {
+    active: Option<ActiveTurnThroughput>,
+}
+
+#[cfg(windows)]
+impl TurnThroughputState {
+    pub(crate) fn start(&mut self, turn_id: String, baseline_output_tokens: Option<i64>) {
+        self.active = Some(ActiveTurnThroughput {
+            turn_id,
+            baseline_output_tokens: baseline_output_tokens.map(|tokens| tokens.max(0)),
+            output_tokens: 0,
+        });
+    }
+
+    pub(crate) fn update(
+        &mut self,
+        turn_id: &str,
+        total_output_tokens: i64,
+        last_output_tokens: i64,
+    ) -> Option<i64> {
+        let active = self
+            .active
+            .as_mut()
+            .filter(|active| active.turn_id == turn_id)?;
+        let total_output_tokens = total_output_tokens.max(0);
+        let baseline_output_tokens = *active
+            .baseline_output_tokens
+            .get_or_insert_with(|| total_output_tokens.saturating_sub(last_output_tokens.max(0)));
+        active.output_tokens = total_output_tokens
+            .saturating_sub(baseline_output_tokens)
+            .max(0);
+        Some(active.output_tokens)
+    }
+
+    pub(crate) fn summary(&self, turn_id: &str, elapsed: Duration) -> Option<TurnThroughput> {
+        self.active
+            .as_ref()
+            .filter(|active| active.turn_id == turn_id)
+            .and_then(|active| TurnThroughput::new(active.output_tokens, elapsed))
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.active = None;
+    }
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TokenUsage {

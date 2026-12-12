@@ -456,6 +456,12 @@ impl EventProcessor for EventProcessorWithHumanOutput {
         CodexStatus::Running
     }
 
+    fn reset_turn(&mut self) {
+        self.final_message = None;
+        self.final_message_rendered = false;
+        self.emit_final_message_on_shutdown = false;
+    }
+
     fn print_final_output(&mut self, output: Option<BoundOutput>) -> anyhow::Result<()> {
         let print_to_stdout = should_print_final_message_to_stdout(
             self.emit_final_message_on_shutdown

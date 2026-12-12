@@ -1168,10 +1168,13 @@ async fn send_user_turn_with_changes_sends_environment_context() -> anyhow::Resu
         .as_str()
         .expect("environment context text");
     assert_env_context_fragment(expected_env_update_text);
+    let expected_permission = if cfg!(windows) {
+        "<permission>full-access</permission>"
+    } else {
+        "<permission_profile type=\"disabled\"><file_system type=\"unrestricted\" /></permission_profile>"
+    };
     assert!(
-        expected_env_update_text.contains(
-            "<permission_profile type=\"disabled\"><file_system type=\"unrestricted\" /></permission_profile>",
-        ),
+        expected_env_update_text.contains(expected_permission),
         "expected disabled filesystem profile in environment context: {expected_env_update_text}"
     );
     let expected_user_message_2 = text_user_input("hello 2".to_string());

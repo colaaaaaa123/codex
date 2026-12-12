@@ -847,7 +847,13 @@ impl Session {
                 .thread_extension_data
                 .get::<codex_tools::ResponsesApiNamespace>();
         }
+        let installation_id = crate::installation_id_for_auth(
+            turn_context.config.codex_home.as_path(),
+            self.services.auth_manager.auth_cached().as_ref(),
+            &responses_metadata.installation_id,
+        );
         CodexResponsesMetadata {
+            installation_id,
             history_initialization: Some(self.history_initialization),
             window_number: Some(window_number),
             context_window_id: Some(context_window_id),

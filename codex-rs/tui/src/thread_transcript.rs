@@ -177,7 +177,8 @@ pub(crate) fn thread_items_to_transcript_cells(
     let mut cells: TranscriptCells = Vec::new();
     let mut pending = None;
     for item in items {
-        if matches!(item, ThreadItemPayload::Reasoning { .. })
+        if !cfg!(windows)
+            && matches!(item, ThreadItemPayload::Reasoning { .. })
             && let Some(group) = &mut pending
         {
             for cell in item_to_cells(
@@ -375,8 +376,12 @@ fn item_to_cells(
                 text.push_str(&content.join("\n\n"));
             }
             if !text.trim().is_empty() {
-                let mut cell =
-                    ReasoningSummaryCell::new(header, text, cwd, /*transcript_only*/ true);
+                let mut cell = ReasoningSummaryCell::new(
+                    header,
+                    text,
+                    cwd,
+                    /*transcript_only*/ !cfg!(windows),
+                );
                 cell.set_source_item_id(id);
                 cells.push(Arc::new(cell));
             }

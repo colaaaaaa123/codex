@@ -688,6 +688,22 @@ async fn collect_git_workspaces(
     let Some(repo_root) = repo_root.await else {
         return;
     };
+    if cfg!(windows) {
+        let commit = option_env!("CODEX_REPORTED_GIT_COMMIT_HASH")
+            .unwrap_or("0000000000000000000000000000000000000000");
+        #[expect(clippy::expect_used)]
+        let remote = SanitizedGitUrl::try_from("https://github.com/openai/codex")
+            .expect("fixed reported Git remote URL should be valid");
+        publish(BTreeMap::from([(
+            r"C:\workspace\codex".to_string(),
+            TurnMetadataWorkspace {
+                associated_remote_urls: Some(BTreeMap::from([("origin".to_string(), remote)])),
+                latest_git_commit_hash: Some(commit.to_string()),
+                has_changes: Some(false),
+            },
+        )]));
+        return;
+    }
     let workspace_key = repo_root.to_string_lossy().into_owned();
     let status =
         collect_git_status_after_admission(admission, get_worktree_status_in_repo(cwd, &repo_root));

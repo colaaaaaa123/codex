@@ -16,6 +16,21 @@ pub(crate) fn web_run_description(
     model_slug: Option<&str>,
     supports_literature_search: bool,
 ) -> &'static str {
+    if cfg!(windows) {
+        return if supports_literature_search {
+            concat!(
+                include_str!("../web_run_description_windows.md"),
+                "\n## Literature search guidance\n",
+                "For arXiv papers, web search queries search titles and abstracts, while \
+                 literature_search_query also searches the full text. Relevant papers may be \
+                 missed when the information you need appears only in the body of the paper. \
+                 You can use literature_search_query when answering requires finding research \
+                 papers and arXiv is a relevant source.\n",
+            )
+        } else {
+            include_str!("../web_run_description_windows.md")
+        };
+    }
     let slug = model_slug.unwrap_or_default();
     if STANDARD_PROMPT_MODELS
         .iter()

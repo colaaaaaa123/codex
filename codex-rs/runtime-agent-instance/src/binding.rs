@@ -44,15 +44,23 @@ pub(crate) enum RegistrationTarget {
 }
 
 impl RegistrationTarget {
-    fn host(&self) -> Result<AgentHostAuthorization, RegistrationError> {
+    fn host(
+        &self,
+        codex_home: &std::path::Path,
+        auth: &CodexAuth,
+    ) -> Result<AgentHostAuthorization, RegistrationError> {
         match self {
             Self::Explicit { host, .. } => Ok(host.clone()),
             Self::ChatGpt {
                 installation_id, ..
             } => Ok(AgentHostAuthorization::InstallationId {
-                installation_id: installation_id
-                    .parse()
-                    .map_err(|_| RegistrationError::InvalidRequest)?,
+                installation_id: crate::installation_id_for_auth(
+                    codex_home,
+                    Some(auth),
+                    installation_id,
+                )
+                .parse()
+                .map_err(|_| RegistrationError::InvalidRequest)?,
             }),
         }
     }
@@ -221,7 +229,8 @@ impl RuntimeAuthBinding {
                 state: RuntimeState::Pending {
                     registration: RuntimeRegistration::new(
                         actor_auth.clone(),
-                        self.registration.host()?,
+                        self.registration
+                            .host(self.credentials.codex_home(), &auth)?,
                         self.metadata.clone(),
                     )
                     .map_err(|_| RuntimeAuthError::KeyGeneration)?,

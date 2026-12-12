@@ -115,6 +115,10 @@ pub struct Cli {
     /// a prompt is also provided, stdin is appended as a `<stdin>` block.
     #[arg(value_name = "PROMPT", value_hint = clap::ValueHint::Other)]
     pub prompt: Option<String>,
+
+    /// Windows only: deliver each `*.md` file placed in DIR to the running session.
+    #[arg(long = "inbox", value_name = "DIR", global = true, hide = !cfg!(windows))]
+    pub inbox: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]

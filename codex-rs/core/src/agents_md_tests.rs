@@ -447,6 +447,22 @@ fn project_provenance(path: AbsolutePathBuf, cwd: AbsolutePathBuf) -> Instructio
     }
 }
 
+const WORKSPACE_PREAMBLE: &str = "- Content comes from the workspace `AGENTS.md`.\n- Update the workspace `AGENTS.md` if the changes render it outdated.";
+const GLOBAL_WORKSPACE_PREAMBLE: &str = "- `--- project-doc ---` separates the global instructions from the workspace instructions.\n- Content before `--- project-doc ---` comes from the global `AGENTS.md`.\n- Content after `--- project-doc ---` comes from the workspace `AGENTS.md`.\n- Update the workspace `AGENTS.md` if the changes render it outdated.";
+
+fn expected_fragment_with_preamble(fragment: impl AsRef<str>, preamble: &str) -> String {
+    let fragment = fragment.as_ref();
+    if cfg!(windows) {
+        fragment.replacen(
+            "\n\n<INSTRUCTIONS>",
+            &format!("\n\n{preamble}\n\n<INSTRUCTIONS>"),
+            1,
+        )
+    } else {
+        fragment.to_string()
+    }
+}
+
 #[test]
 fn foreign_agents_md_uses_environment_native_paths() {
     let (cwd, rendered_cwd) = if cfg!(windows) {
@@ -476,12 +492,15 @@ fn foreign_agents_md_uses_environment_native_paths() {
 
     assert_eq!(
         loaded.contextual_user_fragment().render().expect_text(),
-        format!(
-            "# AGENTS.md instructions for {rendered_cwd}
+        expected_fragment_with_preamble(
+            format!(
+                "# AGENTS.md instructions for {rendered_cwd}
 
 <INSTRUCTIONS>
 remote instructions
 </INSTRUCTIONS>"
+            ),
+            WORKSPACE_PREAMBLE
         )
     );
     assert_eq!(loaded.sources().collect::<Vec<_>>(), vec![source_path]);
@@ -520,7 +539,8 @@ fn multi_environment_agents_md_renders_mixed_path_conventions() {
 
     assert_eq!(
         loaded.contextual_user_fragment().render().expect_text(),
-        r#"# AGENTS.md instructions
+        expected_fragment_with_preamble(
+            r#"# AGENTS.md instructions
 
 <INSTRUCTIONS>
 for `posix` with root /srv/project
@@ -530,7 +550,9 @@ POSIX instructions
 for `windows` with root C:\workspace
 
 Windows instructions
-</INSTRUCTIONS>"#
+</INSTRUCTIONS>"#,
+            WORKSPACE_PREAMBLE
+        )
     );
     assert_eq!(
         loaded.sources().collect::<Vec<_>>(),
@@ -1208,6 +1230,15 @@ secondary doc"#,
         secondary.path().display(),
     );
 
+    let inner = if cfg!(windows) {
+        inner.replacen(
+            "global instructions\n\n",
+            "global instructions\n\n--- project-doc ---\n\n",
+            1,
+        )
+    } else {
+        inner
+    };
     assert_eq!(loaded.environment_labeled_text(), inner);
     assert_eq!(loaded.text(), inner);
     let expected_fragment = format!(
@@ -1219,7 +1250,7 @@ secondary doc"#,
     );
     assert_eq!(
         loaded.contextual_user_fragment().render().expect_text(),
-        expected_fragment
+        expected_fragment_with_preamble(expected_fragment, GLOBAL_WORKSPACE_PREAMBLE)
     );
     assert_eq!(
         loaded.sources().collect::<Vec<_>>(),
@@ -1268,7 +1299,7 @@ async fn secondary_only_project_doc_uses_single_contributor_layout() {
     );
     assert_eq!(
         loaded.contextual_user_fragment().render().expect_text(),
-        expected_fragment
+        expected_fragment_with_preamble(expected_fragment, GLOBAL_WORKSPACE_PREAMBLE)
     );
 }
 
@@ -1300,7 +1331,7 @@ async fn primary_only_project_doc_preserves_legacy_layout_with_multiple_bound_en
     );
     assert_eq!(
         loaded.contextual_user_fragment().render().expect_text(),
-        expected_fragment
+        expected_fragment_with_preamble(expected_fragment, GLOBAL_WORKSPACE_PREAMBLE)
     );
 }
 

@@ -343,9 +343,13 @@ fn file_system_permissions_schema() -> JsonSchema {
 
 fn windows_shell_guidance() -> &'static str {
     r#"Windows safety rules:
-- Do not compose destructive filesystem commands across shells. Do not enumerate paths in PowerShell and then pass them to `cmd /c`, batch builtins, or another shell for deletion or moving. Use one shell end-to-end, prefer native PowerShell cmdlets such as `Remove-Item` / `Move-Item` with `-LiteralPath`, and avoid string-built shell commands for file operations.
-- Before any recursive delete or move on Windows, verify the resolved absolute target paths stay within the intended workspace or explicitly named target directory. Never issue a recursive delete or move against a computed path if the final target has not been checked.
-- When using `Start-Process` to launch a background helper or service, pass `-WindowStyle Hidden` unless the user explicitly asked for a visible interactive window. Use visible windows only for interactive tools the user needs to see or control."#
+
+- Do not run deletion or other destructive commands, such as `Remove-Item` or `rm`, without the user's consent.
+- Do not compose destructive filesystem commands across shells. Do not enumerate paths in one shell and then pass them to `cmd /c`, batch builtins, or another shell for deletion or moving. Use one shell end-to-end and avoid string-built shell commands for file operations: in PowerShell, prefer native cmdlets such as `Move-Item` with `-LiteralPath`; in Bash, use `mv --` with double-quoted paths and NUL-delimited lists (`find -print0 | xargs -0`).
+- Before any recursive move on Windows, verify the resolved absolute target paths stay within the intended workspace or explicitly named target directory. Never issue a recursive move against a computed path if the final target has not been checked. In Bash, expand computed paths as `"${dir:?}"` so an empty variable fails instead of expanding to `/`.
+- Give script variables task-specific names, such as `$targetDir`, instead of built-in or environment variable names. PowerShell variable names are case-insensitive, so `$home` is the read-only `$HOME`: assigning to it, `$PID`, or another read-only automatic variable only reports a non-terminating error, and later commands still use the original value. Also avoid runtime-managed PowerShell names such as `$input`, `$args`, `$_`, `$Matches`, `$Error`, `$PWD`, and `$PROFILE`. Do not overwrite `HOME`, `USERPROFILE`, `PATH`, `TEMP`, `TMP`, `APPDATA`, or `CODEX_HOME` (`$env:NAME` in PowerShell) unless the task requires it; Windows environment variable names are case-insensitive, so exporting `temp` or `path` from Bash overrides `TEMP` or `PATH` for native programs.
+- In PowerShell, an unset variable expands to an empty string, so `"$dir\*"` becomes `\*`, the root of the current drive. Before a destructive command on a computed path, run `Set-StrictMode -Version Latest` or check that the variable is non-empty.
+- When launching a background helper or service, keep it windowless unless the user explicitly asked for a visible interactive window: in PowerShell, pass `-WindowStyle Hidden` to `Start-Process`; in Bash, run `<command> >log 2>&1 &` instead of `start` or `cmd //c start`, which open a visible console. Use visible windows only for interactive tools the user needs to see or control."#
 }
 
 #[cfg(test)]

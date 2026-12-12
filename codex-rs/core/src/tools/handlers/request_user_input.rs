@@ -75,7 +75,7 @@ impl RequestUserInputHandler {
             .map_err(FunctionCallError::RespondToModel)?;
         let args = RequestUserInputArgs {
             questions: args.questions,
-            is_blocking: mode == ModeKind::Plan,
+            is_blocking: !cfg!(windows) && mode == ModeKind::Plan,
             auto_resolution_ms: None,
         };
         // Retain answers even while an older checkpoint needs compatibility review.

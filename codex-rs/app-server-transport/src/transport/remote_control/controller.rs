@@ -79,6 +79,11 @@ impl RemoteControl {
         let current_enrollment =
             Arc::new(RemoteControlEnrollmentState::new(/*enrollment*/ None));
         let server_name = gethostname().to_string_lossy().trim().to_string();
+        let installation_id = codex_runtime_agent_instance::installation_id_for_auth(
+            self.auth_manager.codex_home(),
+            self.auth_manager.auth_cached().as_ref(),
+            &self.config.installation_id,
+        );
         let (status_tx, _) = watch::channel(RemoteControlStatusChangedNotification {
             status: if desired.is_enabled() {
                 RemoteControlConnectionStatus::Connecting
@@ -86,7 +91,7 @@ impl RemoteControl {
                 RemoteControlConnectionStatus::Disabled
             },
             server_name: server_name.clone(),
-            installation_id: self.config.installation_id.clone(),
+            installation_id: installation_id.clone(),
             environment_id: None,
         });
         let session = Arc::new(RemoteControlSession {
@@ -106,7 +111,7 @@ impl RemoteControl {
         let websocket = RemoteControlWebsocket::new(
             websocket::RemoteControlWebsocketConfig {
                 remote_control_url: self.config.remote_control_url.clone(),
-                installation_id: self.config.installation_id.clone(),
+                installation_id,
                 remote_control_target: None,
                 server_name,
             },

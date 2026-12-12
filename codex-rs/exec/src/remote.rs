@@ -344,6 +344,7 @@ async fn run_turn(
             pending_review: None,
             ephemeral: thread.ephemeral,
             history_mode: thread.history_mode,
+            inbox: None,
         },
         processor,
         bound_output,

@@ -142,6 +142,15 @@ async fn thread_start_reports_selected_environment_instruction_source() -> Resul
         "# AGENTS.md instructions for {}\n\n<INSTRUCTIONS>\n{AGENTS_INSTRUCTIONS}\n</INSTRUCTIONS>",
         environment_cwd.inferred_native_path_string()
     );
+    let expected_instructions = if cfg!(windows) {
+        expected_instructions.replacen(
+            "\n\n<INSTRUCTIONS>",
+            "\n\n- Content comes from the workspace `AGENTS.md`.\n- Update the workspace `AGENTS.md` if the changes render it outdated.\n\n<INSTRUCTIONS>",
+            1,
+        )
+    } else {
+        expected_instructions
+    };
     assert_eq!(instructions, &expected_instructions);
 
     Ok(())

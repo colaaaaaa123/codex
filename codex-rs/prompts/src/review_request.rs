@@ -6,7 +6,11 @@ use codex_utils_template::Template;
 use std::sync::LazyLock;
 
 /// Review thread system prompt.
+#[cfg(not(windows))]
 pub const REVIEW_PROMPT: &str = include_str!("../templates/review/rubric.md");
+/// Review thread system prompt for Windows.
+#[cfg(windows)]
+pub const REVIEW_PROMPT: &str = include_str!("../templates/review/rubric_windows.md");
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ResolvedReviewRequest {

@@ -78,8 +78,7 @@ pub(super) async fn projection_state(
     if store.state_db.is_none() {
         return Ok(None);
     }
-    let db_path = store.config.sqlite.thread_history_db_path();
-    if !tokio::fs::try_exists(db_path.as_path())
+    if !thread_history_db_exists(store)
         .await
         .map_err(thread_history_error)?
     {
@@ -340,8 +339,7 @@ ON CONFLICT(thread_id) DO UPDATE SET
 pub(super) async fn history_db_for_delete(
     store: &LocalThreadStore,
 ) -> ThreadStoreResult<Option<&sqlx::SqlitePool>> {
-    let db_path = store.config.sqlite.thread_history_db_path();
-    if !tokio::fs::try_exists(db_path.as_path())
+    if !thread_history_db_exists(store)
         .await
         .map_err(thread_history_delete_error)?
     {
@@ -662,6 +660,14 @@ WHERE thread_id = ?
         }
     }
     Ok(())
+}
+
+/// On Windows the database is process-local, so it exists once this store has opened it.
+async fn thread_history_db_exists(store: &LocalThreadStore) -> std::io::Result<bool> {
+    if cfg!(windows) {
+        return Ok(store.thread_history_db.initialized());
+    }
+    tokio::fs::try_exists(store.config.sqlite.thread_history_db_path()).await
 }
 
 fn turn_status(status: &TurnStatus) -> &'static str {

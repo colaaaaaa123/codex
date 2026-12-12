@@ -17,6 +17,9 @@ use tracing::warn;
 
 use super::LocalThreadStore;
 use super::rollout_lineage::AncestorReads;
+use super::rollout_lineage::LineageWalk;
+use super::rollout_lineage::RolloutLineage;
+use super::rollout_lineage::RolloutLineageSegment;
 use super::thread_history::ProjectedRolloutLine;
 use super::thread_history::RolloutProjectionStep;
 use crate::ThreadStoreError;
@@ -93,6 +96,85 @@ async fn materialize_projection(
     let result = materialize_to_sqlite_with_state_db(store, thread_id, rollout, flushed_len).await;
     record_projection_outcome(&result);
     result
+}
+
+/// Windows keeps the projection process-local, so catch up each segment before paginated reads.
+pub(super) async fn materialize_lineage_for_read(
+    store: &LocalThreadStore,
+    thread_id: ThreadId,
+    lineage: &RolloutLineage,
+) {
+    if !cfg!(windows) {
+        return;
+    }
+    let segments = lineage.segments();
+    for (index, segment) in segments.iter().enumerate() {
+        let is_source = index + 1 == segments.len();
+        let reads = if is_source {
+            AncestorReads::default()
+        } else {
+            lineage.reads.clone()
+        };
+        materialize_segment_for_read(store, thread_id, segment, is_source, &reads).await;
+    }
+}
+
+/// Like `materialize_lineage_for_read` for lazily walked pages: an unresolvable ancestor only
+/// stops projection there, so pages that never reach it still read.
+pub(super) async fn materialize_history_page_for_read(
+    store: &LocalThreadStore,
+    thread_id: ThreadId,
+) {
+    if !cfg!(windows) {
+        return;
+    }
+    let mut lineage = LineageWalk::for_history_page(store, thread_id);
+    for depth in 0.. {
+        match lineage.at_depth(depth).await {
+            Ok(Some((segment, _))) => {
+                materialize_segment_for_read(
+                    store,
+                    thread_id,
+                    segment,
+                    depth == 0,
+                    &AncestorReads::default(),
+                )
+                .await;
+            }
+            Ok(None) => break,
+            Err(err) => {
+                warn!("failed to resolve rollout lineage before reading {thread_id}: {err}");
+                break;
+            }
+        }
+    }
+}
+
+async fn materialize_segment_for_read(
+    store: &LocalThreadStore,
+    thread_id: ThreadId,
+    segment: &RolloutLineageSegment,
+    is_source: bool,
+    reads: &AncestorReads,
+) {
+    // Same coordination as paginated fork: ancestors by rollout ID with inherited cutoffs,
+    // the source by thread ID.
+    let coordination_id = if is_source {
+        thread_id
+    } else {
+        segment.rollout_id()
+    };
+    let _writer_guard = store.live_writer_locks.lock(coordination_id).await;
+    if let Err(err) = materialize_to_sqlite_with_reads(
+        store,
+        segment.rollout_id(),
+        segment.rollout_path.as_path(),
+        reads,
+    )
+    .await
+    {
+        warn!("failed to project durable rollout before reading {thread_id}: {err}");
+    }
 }
 
 async fn materialize_to_sqlite_with_state_db(

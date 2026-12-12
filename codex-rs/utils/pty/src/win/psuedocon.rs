@@ -166,7 +166,8 @@ impl PsuedoCon {
     }
 
     pub fn spawn_command(&mut self, cmd: CommandBuilder) -> anyhow::Result<WinChild> {
-        let job = Arc::new(JobObject::create()?);
+        // Under an outer job that allows breakaway, such as Node's, MSYS children leave every job.
+        let job = Arc::new(JobObject::create_without_breakaway()?);
         let mut si: STARTUPINFOEXW = unsafe { mem::zeroed() };
         si.StartupInfo.cb = mem::size_of::<STARTUPINFOEXW>() as u32;
         si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;

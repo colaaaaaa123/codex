@@ -12,6 +12,7 @@ mod event_processor;
 mod event_processor_with_human_output;
 pub(crate) mod event_processor_with_jsonl_output;
 pub(crate) mod exec_events;
+mod inbox;
 mod mcp_log_filter;
 mod remote;
 mod worktree;
@@ -261,6 +262,7 @@ struct ExecRunArgs {
     stderr_with_ansi: bool,
     thread_source: ThreadSource,
     cyber_access_program: Option<codex_app_server_protocol::CyberAccessProgram>,
+    inbox: Option<PathBuf>,
 }
 
 struct ManagedExecWorktree {
@@ -292,6 +294,7 @@ fn exec_stderr_env_filter() -> (EnvFilter, Option<mcp_log_filter::McpWorkerFilte
 
 pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result<()> {
     remote::validate_cloud(&cli)?;
+    inbox::validate(&cli)?;
     if let Some(endpoint) = codex_app_server_client::resolve_remote_endpoint(
         cli.remote.clone(),
         cli.remote_auth_token_env.clone(),
@@ -327,6 +330,7 @@ pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result
         prompt,
         output_schema: output_schema_path,
         mut config_overrides,
+        inbox,
     } = cli;
     if output_schema_path.is_some() && matches!(command, Some(ExecCommand::Review(_))) {
         anyhow::bail!(
@@ -909,6 +913,7 @@ pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result
         stderr_with_ansi,
         thread_source: thread_source.map(Into::into).unwrap_or(ThreadSource::User),
         cyber_access_program: cyber_access_program.map(Into::into),
+        inbox,
     })
     .instrument(exec_span)
     .await
@@ -976,7 +981,9 @@ async fn run_exec_session(args: ExecRunArgs) -> anyhow::Result<()> {
         stderr_with_ansi,
         thread_source,
         cyber_access_program,
+        inbox,
     } = args;
+    let mut inbox = inbox.map(inbox::Inbox::open).transpose()?;
 
     if config.features.enabled(Feature::CliDaybreak)
         && config.daybreak_enabled
@@ -1449,6 +1456,9 @@ async fn run_exec_session(args: ExecRunArgs) -> anyhow::Result<()> {
                 }
                 None => None,
             };
+            if let Some(inbox) = inbox.as_mut() {
+                inbox.set_turn_options(output_schema.clone(), cyber_access_program);
+            }
             let response: TurnStartResponse = send_request_with_response(
                 &client,
                 ClientRequest::TurnStart {
@@ -1542,6 +1552,7 @@ async fn run_exec_session(args: ExecRunArgs) -> anyhow::Result<()> {
             pending_review,
             ephemeral: config.ephemeral,
             history_mode,
+            inbox,
         },
         event_processor,
         bound_output,
@@ -1557,6 +1568,7 @@ struct ExecTurn {
     pending_review: Option<Turn>,
     ephemeral: bool,
     history_mode: ThreadHistoryMode,
+    inbox: Option<inbox::Inbox>,
 }
 
 // Goal notifications can overtake earlier turn boundaries in the app-server listener.
@@ -1605,8 +1617,9 @@ async fn finish_turn(
         mut pending_review,
         ephemeral: thread_ephemeral,
         history_mode,
+        mut inbox,
     } = turn;
-    let root_turn_id = task_id.clone();
+    let mut root_turn_id = task_id.clone();
     let mut goal = GoalUpdates::default();
     // The server can decline an automatic turn without changing the active goal.
     let mut goal_turn_deadline = None;
@@ -1615,6 +1628,7 @@ async fn finish_turn(
     let mut error_seen = false;
     let mut cloud_turn_started = matches!(client, AppServerClient::Cloud(_)).then_some(false);
     let mut interrupt_channel_open = true;
+    let mut user_interrupted = false;
     let primary_thread_id_for_requests = thread_id;
     loop {
         let server_event = tokio::select! {
@@ -1623,6 +1637,7 @@ async fn finish_turn(
                     interrupt_channel_open = false;
                     continue;
                 }
+                user_interrupted = true;
                 // A turn can complete before the interrupt reaches the server.
                 error_seen |= follow_goals;
                 if let Err(err) = send_request_with_response::<TurnInterruptResponse>(
@@ -1647,6 +1662,20 @@ async fn finish_turn(
                 }
                 if goal_turn_deadline.is_some() {
                     break;
+                }
+                continue;
+            }
+            () = inbox::tick(&mut inbox), if goal_turn_deadline.is_none() => {
+                if let Some(inbox) = inbox.as_mut() {
+                    inbox
+                        .poll(
+                            &client,
+                            &mut request_ids,
+                            &primary_thread_id_for_requests,
+                            &task_id,
+                            event_processor.as_mut(),
+                        )
+                        .await;
                 }
                 continue;
             }
@@ -1769,12 +1798,33 @@ async fn finish_turn(
                             });
                     }
 
+                    if let Some(inbox) = inbox.as_mut() {
+                        inbox.observe(&notification, event_processor.as_mut());
+                    }
                     match event_processor.process_server_notification(notification) {
                         CodexStatus::Running => {}
-                        CodexStatus::InitiateShutdown if goal.active && !error_seen => {
-                            goal_turn_deadline = Some(Instant::now() + Duration::from_secs(30));
-                        }
                         CodexStatus::InitiateShutdown => {
+                            if !user_interrupted
+                                && let Some(inbox) = inbox.as_mut()
+                                && let Some(turn_id) = inbox
+                                    .next_turn(
+                                        &client,
+                                        &mut request_ids,
+                                        &primary_thread_id_for_requests,
+                                        event_processor.as_mut(),
+                                    )
+                                    .await?
+                            {
+                                root_turn_id.clone_from(&turn_id);
+                                task_id = turn_id;
+                                error_seen = false;
+                                event_processor.reset_turn();
+                                continue;
+                            }
+                            if goal.active && !error_seen {
+                                goal_turn_deadline = Some(Instant::now() + Duration::from_secs(30));
+                                continue;
+                            }
                             if let Err(err) = request_shutdown(
                                 &client,
                                 &mut request_ids,

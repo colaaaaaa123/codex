@@ -119,8 +119,9 @@ impl StateRuntime {
     ///
     /// This opens (and migrates) the SQLite databases under the configured
     /// `sqlite_home`.
-    /// Logs and paginated thread history live in dedicated files to reduce
-    /// lock contention with the rest of the state store.
+    /// Paginated thread history lives in a dedicated file to reduce lock
+    /// contention. On Windows, logs and paginated thread history remain
+    /// process-local in memory.
     pub async fn init(sqlite: SqliteConfig, default_provider: String) -> anyhow::Result<Arc<Self>> {
         Self::init_inner(sqlite, default_provider, /*telemetry_override*/ None).await
     }
@@ -146,6 +147,7 @@ impl StateRuntime {
         let memories_migrator = runtime_memories_migrator();
         let queue_migrator = runtime_queue_migrator();
         let state_path = sqlite.state_db_path();
+        #[cfg(not(windows))]
         let logs_path = sqlite.logs_db_path();
         let goals_path = sqlite.goals_db_path();
         let memories_path = sqlite.memories_db_path();
@@ -170,6 +172,14 @@ impl StateRuntime {
                 pool.close().await;
                 return Err(err);
             }
+            #[cfg(windows)]
+            Err(err) => (
+                None,
+                Some(format!(
+                    "failed to initialize process-local logs database: {err:#}"
+                )),
+            ),
+            #[cfg(not(windows))]
             Err(err) => (
                 None,
                 Some(format!(

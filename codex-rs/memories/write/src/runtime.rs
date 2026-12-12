@@ -325,6 +325,11 @@ impl MemoryStartupContext {
         >,
     ) -> anyhow::Result<(String, Option<TokenUsage>)> {
         let installation_id = resolve_installation_id(&config.codex_home).await?;
+        let installation_id = codex_core::installation_id_for_auth(
+            config.codex_home.as_path(),
+            self.auth_manager.auth_cached().as_ref(),
+            &installation_id,
+        );
         let config_snapshot = self.thread.config_snapshot().await;
         let session_source = config_snapshot.session_source;
         let session_id = SessionId::from(self.thread_id);

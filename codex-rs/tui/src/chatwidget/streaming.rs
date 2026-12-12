@@ -474,7 +474,7 @@ impl ChatWidget {
     }
 
     pub(super) fn on_agent_reasoning_final(&mut self) {
-        // At the end of a reasoning block, record transcript-only content.
+        // At the end of a reasoning block, retain the completed summary in history.
         if !self.reasoning_buffer.is_empty() {
             self.reasoning_summary_parts
                 .push(std::mem::take(&mut self.reasoning_buffer));
@@ -494,10 +494,15 @@ impl ChatWidget {
             if let Some(id) = &self.status_state.reasoning_item_id {
                 cell.set_source_item_id(id.clone());
             }
+            let transcript_only = cell.is_transcript_only();
             let cell: Box<dyn HistoryCell> = cell;
-            let result = match self.transcript.active_cell.as_mut() {
-                Some(active) => active.append_reasoning(cell),
-                None => Err(cell),
+            let result = if transcript_only {
+                match self.transcript.active_cell.as_mut() {
+                    Some(active) => active.append_reasoning(cell),
+                    None => Err(cell),
+                }
+            } else {
+                Err(cell)
             };
             match result {
                 Ok(()) => self.bump_active_cell_revision(),

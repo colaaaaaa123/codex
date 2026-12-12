@@ -282,6 +282,7 @@ impl SqliteConfig {
     }
 
     /// Return the path to the logs database.
+    /// On Windows, logs are process-local and this path is not opened.
     pub fn logs_db_path(&self) -> PathBuf {
         LOGS_DB.path(self)
     }
@@ -320,6 +321,7 @@ impl SqliteConfig {
     }
 
     /// Return the path to the paginated thread-history database.
+    /// On Windows, paginated history is process-local and this path is not opened.
     pub fn thread_history_db_path(&self) -> PathBuf {
         THREAD_HISTORY_DB.path(self)
     }
@@ -328,6 +330,9 @@ impl SqliteConfig {
     pub fn runtime_db_paths(&self) -> Vec<RuntimeDbPath> {
         RUNTIME_DBS
             .iter()
+            .filter(|spec| {
+                !(cfg!(windows) && matches!(spec.kind, DbKind::Logs | DbKind::ThreadHistory))
+            })
             .map(|spec| RuntimeDbPath {
                 label: spec.label,
                 path: spec.path(self),
@@ -365,6 +370,9 @@ impl SqliteConfig {
         migrator: &Migrator,
         telemetry_override: Option<&dyn DbTelemetry>,
     ) -> anyhow::Result<SqlitePool> {
+        if cfg!(windows) {
+            return open_process_local_db(LOGS_DB, migrator, telemetry_override).await;
+        }
         self.open_runtime_db(LOGS_DB, migrator, telemetry_override)
             .await
     }
@@ -401,6 +409,9 @@ impl SqliteConfig {
         migrator: &Migrator,
         telemetry_override: Option<&dyn DbTelemetry>,
     ) -> anyhow::Result<SqlitePool> {
+        if cfg!(windows) {
+            return open_process_local_db(THREAD_HISTORY_DB, migrator, telemetry_override).await;
+        }
         self.open_runtime_db(THREAD_HISTORY_DB, migrator, telemetry_override)
             .await
     }
@@ -625,6 +636,48 @@ impl SqliteConfig {
         }
         Ok(())
     }
+}
+
+async fn open_process_local_db(
+    spec: RuntimeDbSpec,
+    migrator: &Migrator,
+    telemetry_override: Option<&dyn DbTelemetry>,
+) -> anyhow::Result<SqlitePool> {
+    let started = Instant::now();
+    let options = SqliteConnectOptions::new()
+        .in_memory(true)
+        .pragma("temp_store", "MEMORY")
+        .log_statements(LevelFilter::Off);
+    // Retiring the only connection would discard both the data and its schema.
+    let pool_result = SqlitePoolOptions::new()
+        .max_connections(1)
+        .idle_timeout(None)
+        .max_lifetime(None)
+        .connect_with(options)
+        .await
+        .map_err(anyhow::Error::from);
+    telemetry::record_init_result(
+        telemetry_override,
+        spec.kind,
+        spec.open_phase,
+        started.elapsed(),
+        &pool_result,
+    );
+    let pool = pool_result?;
+    let started = Instant::now();
+    let migrate_result = migrator.run(&pool).await.map_err(anyhow::Error::from);
+    telemetry::record_init_result(
+        telemetry_override,
+        spec.kind,
+        spec.migrate_phase,
+        started.elapsed(),
+        &migrate_result,
+    );
+    if let Err(err) = migrate_result {
+        pool.close().await;
+        return Err(err);
+    }
+    Ok(pool)
 }
 
 async fn probe_nfs(home: &Path, probe: &OnceCell<bool>) -> anyhow::Result<bool> {

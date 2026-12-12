@@ -287,6 +287,12 @@ fn command_action(commands: &SearchCommands) -> WebSearchAction {
                     pattern: Some(operation.pattern.clone()),
                 })
         })
+        .or_else(|| {
+            // On Windows, opening a result by reference still reads as page navigation.
+            let navigates = !commands.open.as_deref().unwrap_or_default().is_empty()
+                || !commands.click.as_deref().unwrap_or_default().is_empty();
+            (cfg!(windows) && navigates).then_some(WebSearchAction::OpenPage { url: None })
+        })
         .unwrap_or(WebSearchAction::Other)
 }
 
@@ -399,7 +405,11 @@ mod tests {
             ),
             (
                 r#"{"open":[{"ref_id":"turn0search0"}]}"#,
-                WebSearchAction::Other,
+                if cfg!(windows) {
+                    WebSearchAction::OpenPage { url: None }
+                } else {
+                    WebSearchAction::Other
+                },
             ),
         ];
 

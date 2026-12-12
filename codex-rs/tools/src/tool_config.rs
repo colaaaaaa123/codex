@@ -7,7 +7,8 @@ pub fn request_user_input_available_modes(features: &Features) -> Vec<ModeKind> 
     TUI_VISIBLE_COLLABORATION_MODES
         .into_iter()
         .filter(|mode| {
-            mode.allows_request_user_input()
+            cfg!(windows)
+                || mode.allows_request_user_input()
                 || (features.enabled(Feature::DefaultModeRequestUserInput)
                     && *mode == ModeKind::Default)
         })

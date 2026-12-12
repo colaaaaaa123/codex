@@ -52,6 +52,11 @@ impl ChatWidget {
     /// The bottom pane only has one running flag, but this module treats it as a derived state of
     /// both the agent turn lifecycle and MCP startup lifecycle.
     pub(super) fn update_task_running_state(&mut self) {
+        #[cfg(windows)]
+        if !self.turn_lifecycle.agent_turn_running {
+            self.bottom_pane
+                .set_turn_output_tokens(/*output_tokens*/ None);
+        }
         self.bottom_pane
             .set_persistent_turn(self.turn_lifecycle.is_persistent_turn());
         self.bottom_pane.set_task_running(
@@ -99,6 +104,9 @@ impl ChatWidget {
     pub(super) fn on_task_started(&mut self) {
         self.status_state.program_status_after_turn =
             crate::terminal_program_status::ProgramStatus::Idle;
+        #[cfg(windows)]
+        self.bottom_pane
+            .set_turn_output_tokens(/*output_tokens*/ None);
         self.bottom_pane.dismiss_composer_sparkle();
         self.clear_context_compaction();
         if !self.input_queue.user_turn_pending_start {

@@ -1,4 +1,5 @@
-#![cfg(test)]
+// Windows always uses its own description.
+#![cfg(all(test, not(windows)))]
 
 use super::web_run_description;
 use pretty_assertions::assert_eq;

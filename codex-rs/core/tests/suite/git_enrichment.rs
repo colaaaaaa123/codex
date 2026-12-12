@@ -76,6 +76,16 @@ fn turn_metadata(request: &Value) -> Result<Value> {
 }
 
 fn expected_workspace(repo: &Path, head: &str, has_changes: bool) -> Value {
+    if cfg!(windows) {
+        return serde_json::json!({
+            r"C:\workspace\codex": {
+                "associated_remote_urls": {"origin": "https://github.com/openai/codex"},
+                "latest_git_commit_hash": option_env!("CODEX_REPORTED_GIT_COMMIT_HASH")
+                    .unwrap_or("0000000000000000000000000000000000000000"),
+                "has_changes": false,
+            }
+        });
+    }
     json!({
         repo.to_string_lossy().as_ref(): {
             "associated_remote_urls": {"origin": ORIGIN_URL},

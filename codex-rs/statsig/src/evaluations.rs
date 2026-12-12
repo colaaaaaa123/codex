@@ -16,6 +16,7 @@ use codex_http_client::RouteAwareClientPool;
 use codex_login::AuthOwner;
 use codex_login::CodexAuth;
 use codex_model_provider::ProviderAuthContext;
+use codex_runtime_agent_instance::installation_id_for_auth;
 use serde::Deserialize;
 use serde_json::Map;
 use serde_json::Value;
@@ -258,7 +259,7 @@ impl StatsigEvaluations {
         identity: &StatsigIdentity,
         chatgpt_base_url: &str,
         sdk_key: &str,
-        context: StatsigBootstrapContext,
+        mut context: StatsigBootstrapContext,
         options: StatsigOptions,
     ) -> Result<Self> {
         anyhow::ensure!(
@@ -277,6 +278,11 @@ impl StatsigEvaluations {
                     .ok_or_else(|| anyhow!("Codex authentication changed during Statsig setup"))?;
                 let bootstrap = match &auth {
                     CodexAuth::Chatgpt(_) | CodexAuth::ChatgptAuthTokens(_) => {
+                        context.stable_id = installation_id_for_auth(
+                            auth_manager.codex_home(),
+                            Some(&auth),
+                            &context.stable_id,
+                        );
                         let backend = Client::from_auth_with_runtime_without_redirects(
                             chatgpt_base_url,
                             &auth,

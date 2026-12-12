@@ -91,6 +91,14 @@ impl ChatWidget {
                 }
             }
             ServerNotification::ThreadTokenUsageUpdated(notification) => {
+                #[cfg(windows)]
+                if let Some(output_tokens) = self.turn_lifecycle.turn_throughput.update(
+                    &notification.turn_id,
+                    notification.token_usage.total.output_tokens,
+                    notification.token_usage.last.output_tokens,
+                ) {
+                    self.bottom_pane.set_turn_output_tokens(Some(output_tokens));
+                }
                 self.set_token_info(Some(token_usage_info_from_app_server(
                     notification.token_usage,
                 )));
@@ -171,6 +179,15 @@ impl ChatWidget {
                         MisalignmentTurnSource::ServerNotification,
                     );
                 }
+                // Thread switches rebuild the widget from buffered events, so replays must
+                // restore throughput tracking too.
+                #[cfg(windows)]
+                self.turn_lifecycle.turn_throughput.start(
+                    notification.turn.id.clone(),
+                    self.token_info
+                        .as_ref()
+                        .map(|info| info.total_token_usage.output_tokens),
+                );
                 self.turn_lifecycle.last_turn_id = Some(notification.turn.id);
                 self.last_non_retry_error = None;
                 if !matches!(replay_kind, Some(ReplayKind::ResumeInitialMessages)) {

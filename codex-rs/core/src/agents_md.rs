@@ -39,6 +39,7 @@ use codex_utils_path_uri::PathConvention;
 use codex_utils_path_uri::PathUri;
 use futures::StreamExt;
 use std::io;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::Instant;
 use tokio::time::timeout_at;
@@ -49,6 +50,8 @@ use tracing::error;
 pub const DEFAULT_AGENTS_MD_FILENAME: &str = "AGENTS.md";
 /// Preferred local override for AGENTS.md instructions.
 pub const LOCAL_AGENTS_MD_FILENAME: &str = "AGENTS.override.md";
+/// Personal instructions loaded after the AGENTS.md selected in the same directory.
+const AGENTS_LOCAL_MD_FILENAME: &str = "AGENTS.local.md";
 
 /// When both user and project AGENTS.md docs are present, they will be
 /// concatenated with the following separator.
@@ -195,7 +198,13 @@ async fn read_agents_md(
             );
         }
 
-        let text = String::from_utf8_lossy(&data).to_string();
+        let text = String::from_utf8_lossy(&data);
+        // Windows checkouts often convert to CRLF; keep model-visible instructions LF-only.
+        let text = if cfg!(windows) {
+            text.replace("\r\n", "\n")
+        } else {
+            text.to_string()
+        };
         if !text.trim().is_empty() {
             loaded.entries.push(InstructionEntry {
                 contents: text,
@@ -272,9 +281,18 @@ async fn agents_md_paths(
         vec![dir]
     };
 
-    let candidate_filenames = &filenames;
-    let mut results = futures::stream::iter(search_dirs)
-        .map(|directory| async move {
+    let project_filenames = filenames.as_slice();
+    // Keep stream items owned; each probe selects its filename group.
+    let search_slots = search_dirs
+        .into_iter()
+        .flat_map(|directory| [(directory.clone(), false), (directory, true)]);
+    let mut results = futures::stream::iter(search_slots)
+        .map(|(directory, local_only)| async move {
+            let candidate_filenames: &[&str] = if local_only {
+                &[AGENTS_LOCAL_MD_FILENAME]
+            } else {
+                project_filenames
+            };
             for name in candidate_filenames {
                 let candidate = directory
                     .join(name)
@@ -308,8 +326,15 @@ async fn batched_instruction_paths(
     names: &[&str],
     sandbox: Option<&FileSystemSandboxContext>,
 ) -> io::Result<Vec<PathUri>> {
-    let search_directory = |dir| (dir, names.iter(), None);
-    let mut directories = vec![search_directory(cwd.clone())];
+    let local_names: &[&str] = &[AGENTS_LOCAL_MD_FILENAME];
+    // Slots are ordered nearest-first and reversed on return, so AGENTS.local.md follows AGENTS.md.
+    let search_directory = |dir: PathUri| {
+        [
+            (dir.clone(), local_names.iter(), None),
+            (dir, names.iter(), None),
+        ]
+    };
+    let mut directories = Vec::from(search_directory(cwd.clone()));
     let mut check_markers = !markers.is_empty();
 
     loop {
@@ -366,7 +391,12 @@ async fn batched_instruction_paths(
 
         if let Some(index) = nearest_marker {
             let depth = index / markers.len();
-            directories.extend(cwd.ancestors().skip(1).take(depth).map(search_directory));
+            directories.extend(
+                cwd.ancestors()
+                    .skip(1)
+                    .take(depth)
+                    .flat_map(search_directory),
+            );
         }
     }
     directories
@@ -456,6 +486,68 @@ impl LoadedAgentsMd {
         (!self.is_empty()).then_some(self)
     }
 
+    /// On Windows, keeps `previous` when the only difference is files that vanished, since
+    /// editors may briefly remove a file while saving it. Any other change applies and drops
+    /// the vanished files with it.
+    pub(crate) fn keep_through_vanished_files(
+        current: Option<Arc<Self>>,
+        previous: Option<Arc<Self>>,
+    ) -> Option<Arc<Self>> {
+        if !cfg!(windows) {
+            return current;
+        }
+        let Some(previous) = previous else {
+            return current;
+        };
+        let empty = Self::default();
+        let now = current.as_deref().unwrap_or(&empty);
+        // A directory whose file was replaced by another candidate name has not vanished.
+        // AGENTS.local.md is tracked apart from the AGENTS.md candidates in its directory.
+        let slot = |path: &PathUri| {
+            (
+                path.parent(),
+                path.basename().as_deref() == Some(AGENTS_LOCAL_MD_FILENAME),
+            )
+        };
+        let vanished = |entry: &&InstructionEntry| {
+            let InstructionProvenance::Project {
+                source_path,
+                environment_id,
+                ..
+            } = &entry.provenance
+            else {
+                return false;
+            };
+            !now.entries.iter().any(|entry| {
+                matches!(
+                    &entry.provenance,
+                    InstructionProvenance::Project {
+                        source_path: path,
+                        environment_id: id,
+                        ..
+                    } if id == environment_id && slot(path) == slot(source_path)
+                )
+            })
+        };
+        let user_vanished = now.user_instructions.is_none()
+            && previous
+                .user_instructions
+                .as_ref()
+                .is_some_and(|instructions| instructions.source.is_some());
+        let only_vanished = (user_vanished || previous.user_instructions == now.user_instructions)
+            && previous.thread_instructions == now.thread_instructions
+            && previous
+                .entries
+                .iter()
+                .filter(|entry| !vanished(entry))
+                .eq(now.entries.iter());
+        if only_vanished {
+            Some(previous)
+        } else {
+            current
+        }
+    }
+
     /// Creates source-less user instructions for tests.
     ///
     /// This cannot be gated with `#[cfg(test)]` because integration tests
@@ -486,7 +578,9 @@ impl LoadedAgentsMd {
 
     /// Returns the concatenated model-visible instruction text.
     pub fn text(&self) -> String {
-        if self.has_multiple_project_environments() {
+        if cfg!(windows) {
+            self.file_wrapped_text()
+        } else if self.has_multiple_project_environments() {
             self.environment_labeled_text()
         } else {
             self.legacy_text()
@@ -583,7 +677,8 @@ impl LoadedAgentsMd {
     pub(crate) fn contextual_user_fragment(&self) -> ContextUserInstructions {
         // One contributing project environment retains the legacy cwd wrapper. With two or more,
         // the body labels every contributing environment itself, so the outer cwd is omitted.
-        let directory = if self.has_multiple_project_environments() {
+        // On Windows every file tag carries its own path, so the cwd is omitted as well.
+        let directory = if cfg!(windows) || self.has_multiple_project_environments() {
             None
         } else {
             self.single_project_cwd()
@@ -591,8 +686,66 @@ impl LoadedAgentsMd {
         };
         ContextUserInstructions {
             directory,
+            preamble: self.source_preamble(),
             text: self.text(),
         }
+    }
+
+    /// Relies on the Windows per-request rescan in `AgentsMdManager::refresh`.
+    fn source_preamble(&self) -> Option<String> {
+        if !cfg!(windows) || self.sources().next().is_none() {
+            return None;
+        }
+        let workspace_files = self
+            .entries
+            .iter()
+            .filter_map(|entry| entry.provenance.path())
+            .collect::<Vec<_>>();
+        let update_instruction = match workspace_files.as_slice() {
+            [] => String::new(),
+            [file] => format!(
+                " Update the workspace `{}` if the changes render it outdated.",
+                file.basename()
+                    .unwrap_or_else(|| DEFAULT_AGENTS_MD_FILENAME.to_string())
+            ),
+            _ => " Update the applicable workspace files if the changes render them outdated."
+                .to_string(),
+        };
+        Some(format!(
+            "These files are reloaded before every request, and you receive their updated content as a replacement whenever any of them changes. Rely on the content below, including when editing them.{update_instruction}"
+        ))
+    }
+
+    /// Wraps each instruction in a tag naming its file and scope.
+    fn file_wrapped_text(&self) -> String {
+        let label_environments = self.has_multiple_project_environments();
+        let host = [
+            ("global", self.user_instructions.as_ref()),
+            ("thread", self.thread_instructions.as_ref()),
+        ]
+        .into_iter()
+        .filter_map(|(scope, instructions)| {
+            let instructions = instructions?;
+            let path = instructions
+                .source
+                .as_ref()
+                .map(|source| PathUri::from_abs_path(source).inferred_native_path_string());
+            Some(wrap_file(path.as_deref(), scope, None, &instructions.text))
+        });
+        let entries = self.entries.iter().map(|entry| match &entry.provenance {
+            InstructionProvenance::Project {
+                source_path,
+                environment_id,
+                ..
+            } => wrap_file(
+                Some(&source_path.inferred_native_path_string()),
+                "workspace",
+                label_environments.then_some(environment_id.as_str()),
+                &entry.contents,
+            ),
+            InstructionProvenance::Internal => entry.contents.clone(),
+        });
+        host.chain(entries).collect::<Vec<_>>().join("\n\n")
     }
 
     /// Returns the AGENTS.md files that supplied instruction entries.
@@ -665,6 +818,19 @@ impl InstructionProvenance {
             Self::Internal => None,
         }
     }
+}
+
+fn wrap_file(path: Option<&str>, scope: &str, environment: Option<&str>, contents: &str) -> String {
+    let path = path
+        .map(|path| format!(" path=\"{path}\""))
+        .unwrap_or_default();
+    let environment = environment
+        .map(|environment| format!(" environment=\"{environment}\""))
+        .unwrap_or_default();
+    format!(
+        "<file{path} scope=\"{scope}\"{environment}>\n{}\n</file>",
+        contents.trim_end()
+    )
 }
 
 #[cfg(test)]

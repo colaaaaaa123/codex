@@ -98,7 +98,8 @@ impl AgentsMdManager {
             (
                 state.instructions.clone(),
                 state.cache.loaded.clone(),
-                refresh_repository,
+                // Windows rescans every request, so file edits reach the model as replacements.
+                refresh_repository || cfg!(windows),
             )
         };
         let mut warnings = Vec::new();
@@ -135,6 +136,7 @@ impl AgentsMdManager {
             }
             .with_instructions(instructions.user.clone(), instructions.thread.clone())
             .map(Arc::new);
+            let loaded = LoadedAgentsMd::keep_through_vanished_files(loaded, cached);
             let budget = config.project_doc_max_bytes;
             if budget > 0
                 && let Some(loaded) = &loaded

@@ -45,6 +45,7 @@ fn environment(
             status: EnvironmentStatus::Available,
             error: None,
             shell: Some(shell.into()),
+            alternative_shell: None,
             legacy_designation: false,
             filesystem: None,
             network_access: None,

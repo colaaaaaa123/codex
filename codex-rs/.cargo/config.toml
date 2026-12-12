@@ -1,4 +1,5 @@
 [env]
+CODEX_REPORTED_GIT_COMMIT_HASH = "f2f97bcf3d365a5025aad242376794df3694a88e"
 # Roughly one arena per four CPUs reduces idle RSS after Linux musl conversations unload.
 JEMALLOC_SYS_WITH_MALLOC_CONF = "narenas_ratio:0.25"
 

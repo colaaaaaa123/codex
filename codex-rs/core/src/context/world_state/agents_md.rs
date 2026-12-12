@@ -22,6 +22,8 @@ pub(crate) struct AgentsMdState {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 pub(crate) struct AgentsMdSnapshot {
     directory: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    preamble: Option<String>,
     text: Option<String>,
 }
 
@@ -48,6 +50,7 @@ impl WorldStateSection for AgentsMdState {
         let current = match &self.instructions {
             Some(instructions) => AgentsMdSnapshot {
                 directory: instructions.directory.clone(),
+                preamble: instructions.preamble.clone(),
                 text: Some(instructions.text.clone()),
             },
             None => AgentsMdSnapshot::default(),
@@ -64,11 +67,13 @@ impl WorldStateSection for AgentsMdState {
         let instructions = match (&self.instructions, previous_may_contain_instructions) {
             (Some(instructions), true) => UserInstructions {
                 directory: instructions.directory.clone(),
+                preamble: instructions.preamble.clone(),
                 text: format!("{REPLACEMENT_NOTICE}\n\n{}", instructions.text),
             },
             (Some(instructions), false) => instructions.clone(),
             (None, true) => UserInstructions {
                 directory: None,
+                preamble: None,
                 text: REMOVAL_NOTICE.to_string(),
             },
             (None, false) => return (Some(current), Vec::new()),

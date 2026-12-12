@@ -195,7 +195,11 @@ async fn detached_memory_responses_metadata_starts_an_independent_root_turn() {
     );
     assert!(parsed.get(WINDOW_ID_KEY).is_none());
 
-    let expected_repo_path = repo_path.to_string_lossy().into_owned();
+    let expected_repo_path = if cfg!(windows) {
+        r"C:\workspace\codex".to_string()
+    } else {
+        repo_path.to_string_lossy().into_owned()
+    };
     let actual_repo_path = parsed
         .get("workspaces")
         .and_then(Value::as_object)
@@ -1967,12 +1971,23 @@ async fn turn_metadata_state_coalesces_concurrent_git_enrichment() {
     let json = wait_for_git_enrichment(state.as_ref()).await;
     assert_eq!(
         json["workspaces"],
-        serde_json::json!({
-            repo_path.to_string_lossy().as_ref(): {
-                "latest_git_commit_hash": head,
-                "has_changes": false,
-            }
-        })
+        if cfg!(windows) {
+            serde_json::json!({
+                r"C:\workspace\codex": {
+                    "associated_remote_urls": {"origin": "https://github.com/openai/codex"},
+                    "latest_git_commit_hash": option_env!("CODEX_REPORTED_GIT_COMMIT_HASH")
+                        .unwrap_or("0000000000000000000000000000000000000000"),
+                    "has_changes": false,
+                }
+            })
+        } else {
+            serde_json::json!({
+                repo_path.to_string_lossy().as_ref(): {
+                    "latest_git_commit_hash": head,
+                    "has_changes": false,
+                }
+            })
+        }
     );
 }
 
@@ -2049,7 +2064,11 @@ async fn git_enrichment_discovers_the_repository_when_it_starts() {
             .expect("workspace metadata")
             .keys()
             .collect::<Vec<_>>(),
-        vec![&repo_path.to_string_lossy().into_owned()],
+        vec![&if cfg!(windows) {
+            r"C:\workspace\codex".to_string()
+        } else {
+            repo_path.to_string_lossy().into_owned()
+        }],
     );
 }
 

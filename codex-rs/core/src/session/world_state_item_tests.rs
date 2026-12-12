@@ -47,6 +47,7 @@ impl WorldStateSection for ItemSection {
                 WorldStateUpdate::fragment(DeveloperInstructions::new("before item")),
                 WorldStateUpdate::fragment(UserInstructions {
                     directory: None,
+                    preamble: None,
                     text: "user before item".to_string(),
                 }),
                 WorldStateUpdate::fragment(DeveloperInstructions::new("separate before item"))
@@ -62,6 +63,7 @@ impl WorldStateSection for ItemSection {
                 WorldStateUpdate::fragment(DeveloperInstructions::new("after item")),
                 WorldStateUpdate::fragment(UserInstructions {
                     directory: None,
+                    preamble: None,
                     text: "user after item".to_string(),
                 }),
                 WorldStateUpdate {
@@ -105,6 +107,7 @@ async fn initial_context_preserves_world_state_items_and_snapshot() {
             ContextualUserFragment::into(DeveloperInstructions::new("separate before item")),
             ContextualUserFragment::into(UserInstructions {
                 directory: None,
+                preamble: None,
                 text: "user before item".to_string(),
             }),
             additional_tools("middle"),
@@ -112,6 +115,7 @@ async fn initial_context_preserves_world_state_items_and_snapshot() {
             ContextualUserFragment::into(DeveloperInstructions::new("after item")),
             ContextualUserFragment::into(UserInstructions {
                 directory: None,
+                preamble: None,
                 text: "user after item".to_string(),
             }),
             additional_tools("trailing"),

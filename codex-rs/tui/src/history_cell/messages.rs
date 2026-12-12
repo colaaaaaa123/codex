@@ -849,7 +849,7 @@ pub(crate) fn new_spoken_user_prompt(message: String) -> UserHistoryCell {
     cell
 }
 
-/// Retain a completed reasoning block in the expanded transcript only.
+/// Retain a completed reasoning block in the expanded transcript and, on Windows, main history.
 /// Activity headings belong to the live status row and must not accumulate in scrollback.
 ///
 /// The helper snapshots `cwd` into the returned cell so local file links render the same way they
@@ -862,7 +862,10 @@ pub(crate) fn new_reasoning_summary_block(
 ) -> Box<ReasoningSummaryCell> {
     let (header, content) = split_reasoning_summary_parts(&reasoning_parts);
     Box::new(ReasoningSummaryCell::new(
-        header, content, cwd, /*transcript_only*/ true,
+        header,
+        content,
+        cwd,
+        /*transcript_only*/ !cfg!(windows),
     ))
 }
 
