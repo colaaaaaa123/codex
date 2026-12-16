@@ -191,8 +191,13 @@ fn activity_summary(item: &ThreadItemPayload) -> Option<String> {
             return bounded_summary(&format!("Web search: {}", item.query));
         }
         ThreadItemPayload::ImageView { path, .. } => {
+            let action = if crate::history_cell::is_audio_read(path) {
+                "Read audio"
+            } else {
+                "Viewed"
+            };
             let path = path.render_for_ui();
-            return bounded_summary(&format!("Viewed {path}"));
+            return bounded_summary(&format!("{action} {path}"));
         }
         ThreadItemPayload::ImageGeneration(_) => return Some("Generated an image".to_string()),
         ThreadItemPayload::EnteredReviewMode { .. } => {

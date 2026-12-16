@@ -48,7 +48,11 @@ fn exec_command_tool_matches_expected_spec() {
         (
             "shell".to_string(),
             JsonSchema::string(Some(
-                    "Shell binary to launch. Defaults to the user's default shell.".to_string(),
+                    if cfg!(windows) {
+                        WINDOWS_SHELL_DESCRIPTION
+                    } else {
+                        "Shell binary to launch. Defaults to the user's default shell."
+                    }.to_string(),
                 )),
         ),
         (

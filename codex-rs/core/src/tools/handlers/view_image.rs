@@ -9,12 +9,20 @@ use codex_protocol::models::FunctionCallOutputContentItem;
 use codex_protocol::models::FunctionCallOutputPayload;
 use codex_protocol::models::ImageDetail;
 use codex_protocol::models::ImageReference;
+use codex_protocol::models::MAX_PROMPT_AUDIO_INPUT_BYTES;
 use codex_protocol::models::ResponseInputItem;
+use codex_protocol::models::VIEW_IMAGE_TOOL_NAME;
 use codex_protocol::openai_models::InputModality;
+use codex_user_input::audio_mime_for_path;
+use codex_utils_audio::MAX_AUDIO_SECONDS;
+use codex_utils_audio::RESPONSES_SAMPLE_RATE;
+use codex_utils_audio::audio_data_url;
+use codex_utils_audio::cached_audio_sample_count;
 use codex_utils_image::MAX_SANITIZED_IMAGE_BYTES;
 use codex_utils_image::PromptImageDecoder;
 use codex_utils_image::data_url_from_bytes;
 use serde::Deserialize;
+use std::path::Path;
 
 use crate::function_tool::FunctionCallError;
 use crate::image_preparation::ImagePreparationMode;
@@ -44,6 +52,7 @@ impl Default for ViewImageHandler {
     fn default() -> Self {
         Self {
             options: ViewImageToolOptions {
+                supports_audio: false,
                 can_request_original_image_detail: false,
                 unified_image_budget: false,
                 environment_id_description: None,
@@ -58,8 +67,6 @@ impl ViewImageHandler {
     }
 }
 
-const VIEW_IMAGE_UNSUPPORTED_MESSAGE: &str =
-    "view_image is not allowed because you do not support image inputs";
 const VIEW_IMAGE_INVALID_MESSAGE: &str =
     "unable to process image: invalid or unsupported image data";
 
@@ -77,7 +84,7 @@ enum ViewImageDetail {
 
 impl ToolExecutor<ToolInvocation> for ViewImageHandler {
     fn tool_name(&self) -> ToolName {
-        ToolName::plain("view_image")
+        ToolName::plain(VIEW_IMAGE_TOOL_NAME)
     }
 
     fn spec(&self) -> ToolSpec {
@@ -98,18 +105,6 @@ impl ViewImageHandler {
         &self,
         invocation: ToolInvocation,
     ) -> Result<Box<dyn crate::tools::context::ToolOutput>, FunctionCallError> {
-        if !invocation
-            .step_context
-            .settings
-            .model_info
-            .input_modalities
-            .contains(&InputModality::Image)
-        {
-            return Err(FunctionCallError::RespondToModel(
-                VIEW_IMAGE_UNSUPPORTED_MESSAGE.to_string(),
-            ));
-        }
-
         let ToolInvocation {
             environments,
             session,
@@ -123,13 +118,38 @@ impl ViewImageHandler {
         let arguments = match payload {
             ToolPayload::Function { arguments } => arguments,
             _ => {
-                return Err(FunctionCallError::RespondToModel(
-                    "view_image handler received unsupported payload".to_string(),
-                ));
+                return Err(FunctionCallError::RespondToModel(format!(
+                    "{VIEW_IMAGE_TOOL_NAME} handler received unsupported payload"
+                )));
             }
         };
 
         let ViewImageArgs { path, detail } = parse_arguments(&arguments)?;
+        let audio_mime = if cfg!(windows) {
+            audio_mime_for_path(Path::new(&path))
+        } else {
+            None
+        };
+        let (kind, modality) = if audio_mime.is_some() {
+            ("audio", InputModality::Audio)
+        } else {
+            ("image", InputModality::Image)
+        };
+        if !step_context
+            .settings
+            .model_info
+            .input_modalities
+            .contains(&modality)
+        {
+            return Err(FunctionCallError::RespondToModel(format!(
+                "{VIEW_IMAGE_TOOL_NAME} is not allowed because you do not support {kind} inputs"
+            )));
+        }
+        if audio_mime.is_some() && detail.is_some() {
+            return Err(FunctionCallError::RespondToModel(
+                "Omit `detail` for audio files.".to_string(),
+            ));
+        }
         // Keep accepting previously supported detail hints after they disappear from the schema.
         let detail = match detail.as_deref() {
             None => None,
@@ -137,7 +157,7 @@ impl ViewImageHandler {
             Some("original") => Some(ViewImageDetail::Original),
             Some(detail) => {
                 return Err(FunctionCallError::RespondToModel(format!(
-                    "view_image.detail only supports `high` or `original`; omit `detail` for default high resized behavior, got `{detail}`"
+                    "{VIEW_IMAGE_TOOL_NAME}.detail only supports `high` or `original`; omit `detail` for default high resized behavior, got `{detail}`"
                 )));
             }
         };
@@ -145,7 +165,7 @@ impl ViewImageHandler {
         let turn_environment = selected_executor(&environments, &step_context.environments)?;
         let path_uri = turn_environment.cwd().join(&path).map_err(|err| {
             FunctionCallError::RespondToModel(format!(
-                "unable to resolve image path `{path}` against environment cwd `{}`: {err}",
+                "unable to resolve {kind} path `{path}` against environment cwd `{}`: {err}",
                 turn_environment.cwd(),
             ))
         })?;
@@ -158,57 +178,77 @@ impl ViewImageHandler {
             .await
             .map_err(|error| {
                 FunctionCallError::RespondToModel(format!(
-                    "unable to locate image at `{model_visible_path}`: {error}"
+                    "unable to locate {kind} at `{model_visible_path}`: {error}"
                 ))
             })?;
 
         if !metadata.is_file {
             return Err(FunctionCallError::RespondToModel(format!(
-                "image path `{model_visible_path}` is not a file"
+                "{kind} path `{model_visible_path}` is not a file"
             )));
         }
         let mode = ImagePreparationMode::for_model(
             &turn.config.features,
             &step_context.settings.model_info,
         );
-        let sanitize = mode.decoder == PromptImageDecoder::Sanitizer;
+        let sanitize = audio_mime.is_none() && mode.decoder == PromptImageDecoder::Sanitizer;
         let invalid_image =
             || FunctionCallError::RespondToModel(VIEW_IMAGE_INVALID_MESSAGE.to_string());
         if sanitize && metadata.size > MAX_SANITIZED_IMAGE_BYTES as u64 {
             return Err(invalid_image());
+        }
+        if audio_mime.is_some() {
+            check_audio_size(metadata.size)?;
         }
         let file_bytes = fs
             .read_file(&path_uri, ReadFileOptions::default(), Some(&sandbox))
             .await
             .map_err(|error| {
                 FunctionCallError::RespondToModel(format!(
-                    "unable to read image at `{model_visible_path}`: {error}"
+                    "unable to read {kind} at `{model_visible_path}`: {error}"
                 ))
             })?;
-        // Validate before passing the image to Code Mode or history.
-        if !sanitize {
-            image::load_from_memory(&file_bytes).map_err(|_| invalid_image())?;
-        } else if file_bytes.len() > MAX_SANITIZED_IMAGE_BYTES {
-            return Err(invalid_image());
-        }
-
-        let can_request_original_detail =
-            can_request_original_image_detail(&step_context.settings.model_info);
-        let use_original_detail = self.options.unified_image_budget
-            || can_request_original_detail && matches!(detail, Some(ViewImageDetail::Original));
-        let image_detail = if use_original_detail {
-            ImageDetail::Original
+        let output = if let Some(mime) = audio_mime {
+            check_audio_size(file_bytes.len() as u64)?;
+            tokio::task::spawn_blocking(move || prepare_audio(mime, file_bytes))
+                .await
+                .map_err(|err| {
+                    FunctionCallError::RespondToModel(format!("unable to process audio: {err}"))
+                })??
         } else {
-            DEFAULT_IMAGE_DETAIL
+            // Validate before passing the image to Code Mode or history.
+            if !sanitize {
+                image::load_from_memory(&file_bytes).map_err(|_| invalid_image())?;
+            } else if file_bytes.len() > MAX_SANITIZED_IMAGE_BYTES {
+                return Err(invalid_image());
+            }
+
+            let can_request_original_detail =
+                can_request_original_image_detail(&step_context.settings.model_info);
+            let use_original_detail = self.options.unified_image_budget
+                || can_request_original_detail && matches!(detail, Some(ViewImageDetail::Original));
+            let image_detail = if use_original_detail {
+                ImageDetail::Original
+            } else {
+                DEFAULT_IMAGE_DETAIL
+            };
+
+            // Return the original so history can resize it and report the change to the model.
+            let image_url = data_url_from_bytes("application/octet-stream", &file_bytes);
+            if sanitize {
+                // Check the image now so the tool can report an error before returning it.
+                resize_image(&image_url, &mut Some(image_detail), mode)
+                    .map_err(|_| invalid_image())?;
+            }
+
+            boxed_tool_output(ViewImageOutput {
+                image_url,
+                image_detail,
+                unified_image_budget: self.options.unified_image_budget,
+            })
         };
 
-        // Return the original so history can resize it and report the change to the model.
-        let image_url = data_url_from_bytes("application/octet-stream", &file_bytes);
-        if sanitize {
-            // Check the image now so view_image can report an error before returning it.
-            resize_image(&image_url, &mut Some(image_detail), mode).map_err(|_| invalid_image())?;
-        }
-
+        // Windows shares the path-only ImageView event for both kinds of media.
         let item = TurnItem::ImageView(ImageViewItem {
             id: call_id.into(),
             path: path_uri,
@@ -216,11 +256,7 @@ impl ViewImageHandler {
         session.emit_turn_item_started(turn.as_ref(), &item).await;
         session.emit_turn_item_completed(turn.as_ref(), item).await;
 
-        Ok(boxed_tool_output(ViewImageOutput {
-            image_url,
-            image_detail,
-            unified_image_budget: self.options.unified_image_budget,
-        }))
+        Ok(output)
     }
 }
 
@@ -234,6 +270,61 @@ impl CoreToolRuntime for ViewImageHandler {
 
     fn is_builtin_control_tool(&self) -> bool {
         true
+    }
+}
+
+fn check_audio_size(size: u64) -> Result<(), FunctionCallError> {
+    if size > MAX_PROMPT_AUDIO_INPUT_BYTES as u64 {
+        return Err(FunctionCallError::RespondToModel(format!(
+            "audio input is too large ({size} bytes; max {MAX_PROMPT_AUDIO_INPUT_BYTES} bytes)"
+        )));
+    }
+    Ok(())
+}
+
+fn prepare_audio(mime: &str, bytes: Vec<u8>) -> Result<Box<dyn ToolOutput>, FunctionCallError> {
+    let audio_url = audio_data_url(mime, &bytes);
+    drop(bytes);
+    match cached_audio_sample_count(&audio_url) {
+        None | Some(0) => Err(FunctionCallError::RespondToModel(
+            "unable to process audio: invalid or unsupported audio data".to_string(),
+        )),
+        Some(samples) if samples > MAX_AUDIO_SECONDS * RESPONSES_SAMPLE_RATE => {
+            Err(FunctionCallError::RespondToModel(format!(
+                "audio exceeds the {MAX_AUDIO_SECONDS}-second limit; use a shorter clip"
+            )))
+        }
+        Some(_) => Ok(boxed_tool_output(ViewAudioOutput { audio_url })),
+    }
+}
+
+struct ViewAudioOutput {
+    audio_url: String,
+}
+
+impl ToolOutput for ViewAudioOutput {
+    fn log_output(&self) -> String {
+        format!("<audio data URL omitted: {} bytes>", self.audio_url.len())
+    }
+
+    fn success_for_logging(&self) -> bool {
+        true
+    }
+
+    fn to_response_item(&self, call_id: &str, _payload: &ToolPayload) -> ResponseInputItem {
+        ResponseInputItem::FunctionCallOutput {
+            call_id: call_id.to_string(),
+            output: FunctionCallOutputPayload {
+                body: FunctionCallOutputBody::ContentItems(vec![
+                    FunctionCallOutputContentItem::inline_audio(self.audio_url.clone()),
+                ]),
+                success: Some(true),
+            },
+        }
+    }
+
+    fn code_mode_result(&self, _payload: &ToolPayload) -> CodeModeToolResult {
+        CodeModeToolResult::from(serde_json::json!({ "audio_url": self.audio_url }))
     }
 }
 
@@ -414,7 +505,7 @@ mod tests {
                 cancellation_token: tokio_util::sync::CancellationToken::new(),
                 tracker: Arc::new(Mutex::new(TurnDiffTracker::new())),
                 call_id: "call-view-image".into(),
-                tool_name: codex_tools::ToolName::plain("view_image"),
+                tool_name: codex_tools::ToolName::plain(VIEW_IMAGE_TOOL_NAME),
                 source: ToolCallSource::Direct,
                 native_call: None,
                 environments: Default::default(),
@@ -445,7 +536,7 @@ mod tests {
                 cancellation_token: tokio_util::sync::CancellationToken::new(),
                 tracker: Arc::new(Mutex::new(TurnDiffTracker::new())),
                 call_id: "call-view-image".into(),
-                tool_name: codex_tools::ToolName::plain("view_image"),
+                tool_name: codex_tools::ToolName::plain(VIEW_IMAGE_TOOL_NAME),
                 source: ToolCallSource::Direct,
                 native_call: None,
                 environments: Default::default(),
@@ -460,7 +551,9 @@ mod tests {
         };
         assert_eq!(
             message,
-            "view_image.detail only supports `high` or `original`; omit `detail` for default high resized behavior, got `low`"
+            format!(
+                "{VIEW_IMAGE_TOOL_NAME}.detail only supports `high` or `original`; omit `detail` for default high resized behavior, got `low`"
+            )
         );
     }
 
@@ -489,7 +582,7 @@ mod tests {
                 cancellation_token: tokio_util::sync::CancellationToken::new(),
                 tracker: Arc::new(Mutex::new(TurnDiffTracker::new())),
                 call_id: "call-view-image".into(),
-                tool_name: codex_tools::ToolName::plain("view_image"),
+                tool_name: codex_tools::ToolName::plain(VIEW_IMAGE_TOOL_NAME),
                 source: ToolCallSource::Direct,
                 native_call: None,
                 environments: Default::default(),
@@ -528,7 +621,7 @@ mod tests {
                 cancellation_token: tokio_util::sync::CancellationToken::new(),
                 tracker: Arc::new(Mutex::new(TurnDiffTracker::new())),
                 call_id: "call-view-image".into(),
-                tool_name: codex_tools::ToolName::plain("view_image"),
+                tool_name: codex_tools::ToolName::plain(VIEW_IMAGE_TOOL_NAME),
                 source: ToolCallSource::CodeMode {
                     cell_id: "cell-1".to_string(),
                     runtime_tool_call_id: "tool-1".to_string(),

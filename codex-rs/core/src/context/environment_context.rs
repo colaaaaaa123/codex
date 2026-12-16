@@ -16,6 +16,7 @@ use std::num::NonZeroUsize;
 pub(super) enum FileSystemFormat {
     Full,
     Compact,
+    FullAccess,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -170,6 +171,9 @@ impl FileSystemContext {
     }
 
     pub(super) fn render(&self) -> String {
+        if self.format == FileSystemFormat::FullAccess {
+            return "<permission>full-access</permission>".to_string();
+        }
         if self.format == FileSystemFormat::Compact
             && let FileSystemPermissionProfileContext::Managed(
                 ManagedFileSystemContext::Restricted {

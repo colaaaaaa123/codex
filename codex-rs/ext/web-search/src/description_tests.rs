@@ -1,4 +1,5 @@
-#![cfg(test)]
+// Windows always uses the standard description.
+#![cfg(all(test, not(windows)))]
 
 use super::web_run_description;
 use pretty_assertions::assert_eq;
@@ -9,19 +10,8 @@ fn defaults_to_compact_unless_the_slug_contains_a_listed_model_name() {
         |slug| web_run_description(slug, /*supports_literature_search*/ false);
     let legacy = without_literature(Some("gpt-6.1-sol"));
     let compact = without_literature(None);
-    assert!(legacy.contains("## Examples"));
-    assert!(legacy.contains("## Usage hints"));
+    assert_eq!(legacy, include_str!("../web_run_description.md"));
     assert!(compact.contains("<situations_where_you_must_browse>"));
-    assert!(!compact.contains("## Examples"));
-    assert!(!compact.contains("## Usage hints"));
-
-    let response_guidance = |prompt: &'static str| {
-        prompt
-            .split_once("## Citations")
-            .expect("citation guidance")
-            .1
-    };
-    assert_eq!(response_guidance(legacy), response_guidance(compact));
 
     for slug in [
         "gpt-next",

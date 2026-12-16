@@ -1944,7 +1944,11 @@ fn local_image_error_placeholder(
 /// This matches the Responses API audio input limit.
 pub const MAX_PROMPT_AUDIO_INPUT_BYTES: usize = 50 * 1024 * 1024;
 
-pub const VIEW_IMAGE_TOOL_NAME: &str = "view_image";
+pub const VIEW_IMAGE_TOOL_NAME: &str = if cfg!(windows) {
+    "read_media"
+} else {
+    "view_image"
+};
 
 const IMAGE_OPEN_TAG: &str = "<image>";
 const IMAGE_CLOSE_TAG: &str = "</image>";

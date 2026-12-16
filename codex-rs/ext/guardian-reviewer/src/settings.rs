@@ -12,6 +12,7 @@ use codex_protocol::config_types::ReasoningSummary;
 use codex_protocol::config_types::Settings;
 use codex_protocol::models::PermissionProfile;
 use codex_protocol::models::PermissionProfileSnapshot;
+use codex_protocol::models::VIEW_IMAGE_TOOL_NAME;
 use codex_protocol::openai_models::ReasoningEffort;
 use codex_protocol::protocol::AskForApproval;
 use codex_protocol::protocol::EnvironmentConfigState;
@@ -47,7 +48,7 @@ pub fn reviewer_tool_policy() -> ToolPolicy {
                 "exec_command",
                 "write_stdin",
                 "environment_info",
-                "view_image",
+                VIEW_IMAGE_TOOL_NAME,
                 "exec",
                 "wait",
             ]

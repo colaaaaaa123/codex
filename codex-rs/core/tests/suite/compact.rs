@@ -365,6 +365,11 @@ fn instruction_fragments_in_items(items: &[Value]) -> Vec<String> {
 }
 
 fn expected_instruction_fragment(contents: &str) -> String {
+    if cfg!(windows) {
+        return format!(
+            "# AGENTS.md instructions\n\n- Content comes from the global `AGENTS.md`.\n\n<INSTRUCTIONS>\n{contents}\n</INSTRUCTIONS>"
+        );
+    }
     format!("# AGENTS.md instructions\n\n<INSTRUCTIONS>\n{contents}\n</INSTRUCTIONS>")
 }
 

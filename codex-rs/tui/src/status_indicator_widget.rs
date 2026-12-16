@@ -32,6 +32,8 @@ use crate::motion::activity_indicator;
 use crate::render::renderable::Renderable;
 use crate::text_formatting::capitalize_first;
 use crate::text_formatting::contains_rtl_or_arabic_number;
+#[cfg(windows)]
+use crate::token_usage::TurnThroughput;
 use crate::tui::FrameRequester;
 use crate::width::display_width;
 use crate::wrapping::RtOptions;
@@ -77,6 +79,8 @@ pub(crate) struct StatusIndicatorWidget {
     inline_message: Option<String>,
     /// Hook activity may move below the status row when it cannot fit in full.
     hook_status_message: Option<String>,
+    #[cfg(windows)]
+    turn_output_tokens: Option<i64>,
     show_interrupt_hint: bool,
     interrupt_binding: Option<ShortcutHint>,
 
@@ -119,6 +123,8 @@ impl StatusIndicatorWidget {
             details_max_lines: STATUS_DETAILS_DEFAULT_MAX_LINES,
             inline_message: None,
             hook_status_message: None,
+            #[cfg(windows)]
+            turn_output_tokens: None,
             show_interrupt_hint: true,
             interrupt_binding: Some(key_hint::plain(KeyCode::Esc).into()),
             app_event_tx,
@@ -233,6 +239,11 @@ impl StatusIndicatorWidget {
         self.hook_status_message = message;
     }
 
+    #[cfg(windows)]
+    pub(crate) fn update_turn_output_tokens(&mut self, output_tokens: Option<i64>) {
+        self.turn_output_tokens = output_tokens;
+    }
+
     pub(crate) fn header(&self) -> &str {
         &self.header.text
     }
@@ -304,6 +315,8 @@ impl StatusIndicator<'_> {
         let row = self.row;
         let now = row.prepared_at.unwrap_or_else(Instant::now);
         let elapsed_duration = self.timer.display_elapsed_at(now);
+        #[cfg(windows)]
+        let turn_elapsed = self.timer.elapsed_at(now);
         let pretty_elapsed = fmt_elapsed_compact(elapsed_duration.as_secs());
         let progress =
             MotionMode::from_animations_enabled(row.animations_enabled && row.effects.progress);
@@ -338,6 +351,14 @@ impl StatusIndicator<'_> {
             spans.push(message.clone().dim());
         }
 
+        #[cfg(windows)]
+        if let Some(throughput) = row
+            .turn_output_tokens
+            .and_then(|tokens| TurnThroughput::new(tokens, turn_elapsed))
+        {
+            spans.push(" · ".dim());
+            spans.push(throughput.to_string().dim());
+        }
         let mut header = Line::from(spans);
         let mut hook_overflow = None;
         if let Some(message) = &row.hook_status_message {

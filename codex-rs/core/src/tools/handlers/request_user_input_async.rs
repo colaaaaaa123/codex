@@ -79,7 +79,14 @@ impl ToolExecutor<ToolInvocation> for RequestUserInputAsyncHandler {
 
         self.namespace.spec(ResponsesApiTool {
             name: TOOL_NAME.to_string(),
-            description: self.description.clone(),
+            description: if cfg!(windows) {
+                format!(
+                    "{} Use it only when you will keep working after asking; unanswered questions are dismissed when the turn ends, so if you would end the turn next, ask in your final message instead.",
+                    self.description
+                )
+            } else {
+                self.description.clone()
+            },
             strict: false,
             defer_loading: None,
             parameters,

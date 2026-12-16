@@ -235,6 +235,14 @@ pub(super) fn instruction_fragments(request: &responses::ResponsesRequest) -> Ve
         .message_input_texts("user")
         .into_iter()
         .filter(|text| text.starts_with("# AGENTS.md instructions"))
+        .map(|text| {
+            // Refresh tests compare instruction content separately from source attribution.
+            let (header, _) = text.split_once("\n\n").expect("instruction header");
+            let (_, body) = text
+                .split_once("<INSTRUCTIONS>\n")
+                .expect("instruction body");
+            format!("{header}\n\n<INSTRUCTIONS>\n{body}")
+        })
         .collect()
 }
 
@@ -2041,6 +2049,15 @@ async fn multi_environment_thread_refreshes_global_and_keeps_repository_snapshot
             .cwd
             .inferred_native_path_string(),
     );
+    let contents = if cfg!(windows) {
+        contents.replacen(
+            "global instructions\n\n",
+            "global instructions\n\n--- project-doc ---\n\n",
+            1,
+        )
+    } else {
+        contents
+    };
     let expected =
         format!("# AGENTS.md instructions\n\n<INSTRUCTIONS>\n{contents}\n</INSTRUCTIONS>");
     let requests = response_mock.requests();

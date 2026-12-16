@@ -55,6 +55,12 @@ pub(in crate::local) async fn list_timeline(
     let lineage = store
         .resolve_rollout_lineage_for_history_page(params.thread_id)
         .await?;
+    super::super::thread_history_materialization::materialize_lineage_for_read(
+        store,
+        params.thread_id,
+        &lineage,
+    )
+    .await;
     let pool = store.thread_history_db().await?;
     let cursor = params
         .cursor

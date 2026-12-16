@@ -1,10 +1,11 @@
-//! Patch summaries and image-tool transcript helpers.
+//! Patch summaries and media-tool transcript helpers.
 
 use super::*;
 use crate::line_truncation::truncate_line_with_ellipsis_if_overflow;
 use crate::terminal_hyperlinks::TerminalHyperlink;
 use crate::terminal_hyperlinks::adaptive_wrap_hyperlink_lines;
 use codex_ansi_escape::ansi_escape;
+use codex_user_input::audio_mime_for_path;
 use codex_utils_path_uri::LegacyAppPathString;
 
 #[cfg(test)]
@@ -180,14 +181,23 @@ impl HistoryCell for PatchFailureCell {
 #[derive(Debug)]
 pub(crate) struct ViewImageHistoryCell {
     activity_id: String,
+    is_audio: bool,
     filename: String,
     path_label: String,
     link: Option<TerminalHyperlink>,
 }
 
 impl ViewImageHistoryCell {
+    fn label_prefix(&self) -> &'static str {
+        if self.is_audio {
+            "Read audio "
+        } else {
+            "Viewed image "
+        }
+    }
+
     pub(crate) fn link_local_image(&mut self) {
-        let start = "Viewed image ".len();
+        let start = self.label_prefix().len();
         let end = start + crate::width::display_width(&self.path_label);
         self.link = self
             .image_path()
@@ -197,7 +207,7 @@ impl ViewImageHistoryCell {
 
 impl HistoryCell for ViewImageHistoryCell {
     fn tool_call_labels(&self) -> Vec<String> {
-        vec![format!("Viewed image {}", self.path_label)]
+        vec![format!("{}{}", self.label_prefix(), self.path_label)]
     }
 
     fn activity_ids(&self) -> Vec<String> {
@@ -205,13 +215,16 @@ impl HistoryCell for ViewImageHistoryCell {
     }
 
     fn image_path(&self) -> Option<AbsolutePathBuf> {
+        if self.is_audio {
+            return None;
+        }
         LegacyAppPathString::from_string(self.path_label.clone()).to_inferred_abs_path()
     }
 
     fn display_lines(&self, width: u16) -> Vec<Line<'static>> {
         let line = vec![
             "• ".dim(),
-            "Viewed image ".bold(),
+            self.label_prefix().bold(),
             self.filename.replace(['\n', '\r', '\t'], " ").dim(),
         ]
         .into();
@@ -224,7 +237,7 @@ impl HistoryCell for ViewImageHistoryCell {
     fn display_hyperlink_lines(&self, width: u16) -> Vec<HyperlinkLine> {
         let mut lines = plain_hyperlink_lines(self.display_lines(width));
         if let ([line], Some(link)) = (lines.as_mut_slice(), &self.link) {
-            let start = crate::width::display_width("• Viewed image ");
+            let start = crate::width::display_width("• ") + self.label_prefix().len();
             if start < line.width() {
                 line.hyperlinks.push(link.with_columns(start..line.width()));
             }
@@ -241,7 +254,7 @@ impl HistoryCell for ViewImageHistoryCell {
             return Vec::new();
         }
         let mut line = HyperlinkLine::new(Line::from(vec![
-            "Viewed image ".bold(),
+            self.label_prefix().bold(),
             self.path_label.clone().dim(),
         ]));
         line.hyperlinks.extend(self.link.iter().cloned());
@@ -254,20 +267,34 @@ impl HistoryCell for ViewImageHistoryCell {
     }
 
     fn raw_lines(&self) -> Vec<Line<'static>> {
-        vec![Line::from(format!("Viewed image {}", self.path_label))]
+        vec![Line::from(format!(
+            "{}{}",
+            self.label_prefix(),
+            self.path_label
+        ))]
     }
+}
+
+pub(crate) fn is_audio_read(path: &LegacyAppPathString) -> bool {
+    cfg!(windows) && audio_mime_for_path(Path::new(path.as_str())).is_some()
 }
 
 pub(crate) fn new_view_image_tool_call(
     id: String,
     path: LegacyAppPathString,
 ) -> ViewImageHistoryCell {
+    let is_audio = is_audio_read(&path);
     let filename = path
         .to_inferred_path_uri()
         .and_then(|path| path.basename())
         .unwrap_or_else(|| path.render_for_ui());
     ViewImageHistoryCell {
-        activity_id: format!("image-view:{id}"),
+        activity_id: if is_audio {
+            format!("audio-read:{id}")
+        } else {
+            format!("image-view:{id}")
+        },
+        is_audio,
         filename,
         path_label: path.into_string(),
         link: None,

@@ -252,7 +252,41 @@ fn get_zsh_shell() -> Option<DetectedShell> {
 
 const BASH_FALLBACK_PATHS: &[&str] = &["/bin/bash", "/usr/bin/bash"];
 
+#[cfg(windows)]
+pub fn get_git_bash_shell() -> Option<DetectedShell> {
+    let shell_path = which::which("git")
+        .ok()
+        .and_then(|git| {
+            git.ancestors()
+                .skip(1)
+                .take(3)
+                .find_map(|root| file_exists(&root.join("bin/bash.exe")))
+        })
+        .or_else(|| {
+            ["ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"]
+                .into_iter()
+                .filter_map(std::env::var_os)
+                .map(|root| PathBuf::from(root).join("Git/bin/bash.exe"))
+                .chain(
+                    std::env::var_os("LOCALAPPDATA")
+                        .map(|root| PathBuf::from(root).join("Programs/Git/bin/bash.exe")),
+                )
+                .find_map(|path| file_exists(&path))
+        })?;
+
+    Some(DetectedShell {
+        shell_type: ShellType::Bash,
+        shell_path,
+    })
+}
+
 fn get_bash_shell() -> Option<DetectedShell> {
+    // Prefer Git Bash over a WSL bash.exe launcher on PATH.
+    #[cfg(windows)]
+    if let Some(shell) = get_git_bash_shell() {
+        return Some(shell);
+    }
+
     let shell_path = get_shell_path(ShellType::Bash, "bash", BASH_FALLBACK_PATHS);
 
     shell_path.map(|shell_path| DetectedShell {
@@ -428,7 +462,9 @@ pub fn default_user_shell_from_path(user_shell_path: Option<PathBuf>) -> Detecte
                 shell_path: path,
             };
         }
-        get_shell(ShellType::PowerShell).unwrap_or_else(ultimate_fallback_shell)
+        get_shell(ShellType::Bash)
+            .or_else(|| get_shell(ShellType::PowerShell))
+            .unwrap_or_else(ultimate_fallback_shell)
     } else {
         let user_default_shell = user_shell_path
             .and_then(|shell| detect_shell_type(&shell))

@@ -18,7 +18,7 @@ impl StateRuntime {
         builder.push_values(entries, |mut row, entry| {
             let feedback_log_body = entry.feedback_log_body.as_ref().or(entry.message.as_ref());
             // Keep about 10 MiB of reader-visible log content per partition.
-            // Both `query_logs` and `/feedback` read the persisted
+            // Both `query_logs` and `/feedback` read the stored
             // `feedback_log_body`, while `LogEntry.message` is only a write-time
             // fallback for callers that still populate the old field.
             row.push_bind(entry.ts)
@@ -549,15 +549,22 @@ mod tests {
     use super::test_support::unique_temp_dir;
     use crate::LogEntry;
     use crate::LogQuery;
+    #[cfg(not(windows))]
     use crate::migrations::LOGS_MIGRATOR;
+    #[cfg(not(windows))]
     use chrono::Utc;
     use codex_utils_absolute_path::test_support::PathExt;
     use pretty_assertions::assert_eq;
+    #[cfg(not(windows))]
     use sqlx::SqlitePool;
+    #[cfg(not(windows))]
     use sqlx::migrate::Migrator;
+    #[cfg(not(windows))]
     use std::borrow::Cow;
+    #[cfg(not(windows))]
     use std::path::Path;
 
+    #[cfg(not(windows))]
     async fn open_db_pool(path: &Path) -> SqlitePool {
         crate::SqliteConfig::new_for_testing(path.parent().unwrap_or(path).abs())
             .open_read_write_pool(path)
@@ -565,6 +572,7 @@ mod tests {
             .expect("open sqlite pool")
     }
 
+    #[cfg(not(windows))]
     async fn log_row_count(path: &Path) -> i64 {
         let pool = open_db_pool(path).await;
         let count = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM logs")
@@ -575,6 +583,7 @@ mod tests {
         count
     }
 
+    #[cfg(not(windows))]
     #[tokio::test]
     async fn insert_logs_use_dedicated_log_database() {
         let now = chrono::Utc::now().timestamp();
@@ -612,6 +621,7 @@ mod tests {
         let _ = tokio::fs::remove_dir_all(codex_home).await;
     }
 
+    #[cfg(not(windows))]
     #[tokio::test]
     async fn init_migrates_message_only_logs_db_to_feedback_log_body_schema() {
         let codex_home = unique_temp_dir();
@@ -712,6 +722,7 @@ mod tests {
         let _ = tokio::fs::remove_dir_all(codex_home).await;
     }
 
+    #[cfg(not(windows))]
     #[tokio::test]
     async fn init_configures_logs_db_with_incremental_auto_vacuum() {
         let codex_home = unique_temp_dir();

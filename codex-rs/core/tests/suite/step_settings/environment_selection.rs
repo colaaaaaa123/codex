@@ -702,6 +702,11 @@ async fn inherited_permission_update_applies_to_the_next_turn_not_the_next_step(
     .await;
     test.submit_text_turn("start the next turn").await?;
 
+    let unrestricted_marker = if cfg!(windows) && !core_test_support::is_remote_test_environment() {
+        "<permission>full-access</permission>"
+    } else {
+        r#"<file_system type="unrestricted""#
+    };
     let unrestricted = responses
         .requests()
         .iter()
@@ -709,9 +714,9 @@ async fn inherited_permission_update_applies_to_the_next_turn_not_the_next_step(
             let filesystem = request
                 .message_input_texts("user")
                 .into_iter()
-                .rfind(|text| text.contains("<filesystem>"))
+                .rfind(|text| text.contains("<filesystem>") || text.contains(unrestricted_marker))
                 .expect("model request includes filesystem permissions");
-            filesystem.contains("<file_system type=\"unrestricted\"")
+            filesystem.contains(unrestricted_marker)
         })
         .collect::<Vec<_>>();
     assert_eq!(unrestricted, [false, false, true]);

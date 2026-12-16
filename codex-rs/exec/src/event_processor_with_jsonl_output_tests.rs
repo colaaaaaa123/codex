@@ -121,7 +121,10 @@ fn raw_events_fill_gaps_without_duplicating_typed_items() {
     };
     let mut events = Vec::new();
     for (method, item) in [
-        ("rawResponseItem/completed", call("view", "view_image")),
+        (
+            "rawResponseItem/completed",
+            call("view", VIEW_IMAGE_TOOL_NAME),
+        ),
         ("item/started", image.clone()),
         ("item/completed", image),
         ("rawResponseItem/completed", result("view")),
@@ -156,7 +159,7 @@ fn raw_events_fill_gaps_without_duplicating_typed_items() {
     }))
     .unwrap();
     events.extend(processor.collect_thread_events(interrupted).events);
-    let item = json!({"id": "item_0", "type": "tool_call", "tool": "view_image"});
+    let item = json!({"id": "item_0", "type": "tool_call", "tool": VIEW_IMAGE_TOOL_NAME});
     assert_eq!(
         json!(events),
         json!([

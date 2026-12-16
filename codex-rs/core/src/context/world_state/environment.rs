@@ -14,6 +14,7 @@ use crate::environment_selection::TurnEnvironmentSnapshot;
 use crate::environment_selection::TurnEnvironmentState;
 use crate::session::turn_context::TurnContext;
 use crate::session::turn_context::TurnEnvironment;
+use crate::shell::Shell;
 use crate::shell::ShellType;
 use codex_environment_id::ModelEnvironmentId;
 use codex_environment_id::RegisteredEnvironmentId;
@@ -22,6 +23,7 @@ use codex_protocol::AgentPath;
 use codex_protocol::error::Result as CodexResult;
 use codex_protocol::models::ContentItem;
 use codex_protocol::models::ContentItemKind;
+use codex_protocol::models::PermissionProfile;
 use codex_protocol::models::input_text;
 use codex_protocol::protocol::NetworkAccess;
 use codex_state::SessionModelIdMapping;
@@ -154,13 +156,8 @@ impl EnvironmentsState {
                 .clone()
                 .filter(|_| turn_context.config.include_environment_context_time),
             network: network_from_turn_context(turn_context),
-            filesystem: legacy_environment.map(|environment| {
-                FileSystemContext::from_permission_profile(
-                    environment.permission_profile(),
-                    environment.workspace_roots(),
-                    filesystem_format,
-                )
-            }),
+            filesystem: legacy_environment
+                .map(|environment| filesystem_context(environment, filesystem_format)),
             subagents: None,
         })
     }
@@ -196,6 +193,7 @@ impl EnvironmentsState {
                     status: environment.status,
                     error: environment.error.clone(),
                     shell: environment.shell.clone(),
+                    alternative_shell: environment.alternative_shell.clone(),
                     legacy_designation: multiple_environments && environment.legacy_designation,
                     filesystem: environment
                         .filesystem
@@ -588,6 +586,20 @@ impl InlineEnvironments {
     }
 }
 
+fn local_shell_display_name(shell: &Shell) -> &'static str {
+    if cfg!(windows)
+        && shell.shell_type == ShellType::PowerShell
+        && shell
+            .shell_path
+            .file_name()
+            .is_some_and(|name| name.eq_ignore_ascii_case("pwsh.exe"))
+    {
+        "pwsh"
+    } else {
+        shell.name()
+    }
+}
+
 fn push_environment_values(rendered: &mut String, environment: &EnvironmentState, indent: &str) {
     rendered.push_str(indent);
     rendered.push_str("<cwd>");
@@ -610,6 +622,12 @@ fn push_environment_values(rendered: &mut String, environment: &EnvironmentState
         rendered.push_str("<shell>");
         push_xml_escaped_text(rendered, shell);
         rendered.push_str("</shell>\n");
+    }
+    if let Some(shell) = &environment.alternative_shell {
+        rendered.push_str(indent);
+        rendered.push_str("<alternative_shell name=\"");
+        push_xml_escaped_text(rendered, local_shell_display_name(shell));
+        rendered.push_str("\" />\n");
     }
     if let Some(access) = environment.network_access {
         rendered.push_str(indent);
@@ -640,6 +658,7 @@ pub(crate) struct EnvironmentState {
     cwd: PathUri,
     status: EnvironmentStatus,
     shell: Option<String>,
+    alternative_shell: Option<Shell>,
     error: Option<String>,
     legacy_designation: bool,
     filesystem: Option<Arc<FileSystemContext>>,
@@ -699,6 +718,8 @@ struct EnvironmentSnapshot {
     status: EnvironmentStatus,
     shell: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    alternative_shell: Option<Shell>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     error: Option<String>,
     // Retain the wire name so older readers can resume the shared layout.
     #[serde(
@@ -719,6 +740,7 @@ impl EnvironmentSnapshot {
             && self.cwd == other.cwd
             && self.status == other.status
             && self.error == other.error
+            && self.alternative_shell == other.alternative_shell
             && self.legacy_designation == other.legacy_designation
             && self.filesystem == other.filesystem
             && self.network_access == other.network_access
@@ -789,6 +811,24 @@ fn environment_states<'a>(
     })
 }
 
+fn filesystem_context(
+    environment: &TurnEnvironment,
+    format: FileSystemFormat,
+) -> FileSystemContext {
+    let profile = environment.permission_profile();
+    let roots = environment.workspace_roots();
+    let format = if cfg!(windows)
+        && !environment.environment().is_remote()
+        && matches!(profile, PermissionProfile::Disabled)
+        && roots.iter().all(|root| root == environment.cwd())
+    {
+        FileSystemFormat::FullAccess
+    } else {
+        format
+    };
+    FileSystemContext::from_permission_profile(profile, roots, format)
+}
+
 fn project_environment(
     state: &TurnEnvironmentState,
     per_environment: bool,
@@ -803,20 +843,42 @@ fn project_environment(
                 cwd: environment.cwd().clone(),
                 status: EnvironmentStatus::attached(environment.environment()),
                 error: None,
-                shell: environment
-                    .shell
-                    .as_ref()
-                    .map(|shell| shell.name().to_string()),
+                shell: environment.shell.as_ref().map(|shell| {
+                    if environment.environment().is_remote() {
+                        shell.name()
+                    } else {
+                        local_shell_display_name(shell)
+                    }
+                    .to_string()
+                }),
+                alternative_shell: {
+                    #[cfg(windows)]
+                    {
+                        if environment.environment().is_remote() {
+                            None
+                        } else {
+                            match environment.shell.as_ref().map(|shell| shell.shell_type) {
+                                Some(ShellType::Bash) => {
+                                    crate::shell::get_shell(ShellType::PowerShell)
+                                }
+                                Some(ShellType::PowerShell) => {
+                                    codex_shell_command::shell_detect::get_git_bash_shell()
+                                        .map(Into::into)
+                                }
+                                _ => None,
+                            }
+                        }
+                    }
+                    #[cfg(not(windows))]
+                    {
+                        None
+                    }
+                },
                 legacy_designation: legacy_environment.is_some_and(|legacy| {
                     legacy.selection.environment_id == environment.selection.environment_id
                 }),
-                filesystem: per_environment.then(|| {
-                    Arc::new(FileSystemContext::from_permission_profile(
-                        permissions,
-                        environment.workspace_roots(),
-                        filesystem_format,
-                    ))
-                }),
+                filesystem: per_environment
+                    .then(|| Arc::new(filesystem_context(environment, filesystem_format))),
                 network_access: per_environment.then(|| {
                     if permissions.network_sandbox_policy().is_enabled() {
                         NetworkAccess::Enabled
@@ -831,6 +893,7 @@ fn project_environment(
             status: EnvironmentStatus::Starting,
             error: None,
             shell: None,
+            alternative_shell: None,
             legacy_designation: false,
             filesystem: None,
             network_access: None,
@@ -843,6 +906,7 @@ fn project_environment(
                 cwd: selection.cwd.clone(),
                 status: EnvironmentStatus::Failed,
                 shell: None,
+                alternative_shell: None,
                 error: (!detail.is_empty()).then(|| detail.to_owned()),
                 legacy_designation: false,
                 filesystem: None,

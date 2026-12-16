@@ -19,12 +19,28 @@ impl ChatWidget {
         } else {
             None
         };
-        history_cell::FinalMessageSeparator::from_turn_once(
+        let cell = history_cell::FinalMessageSeparator::from_turn_once(
             turn,
             &mut self.turn_lifecycle.rendered_completion_turn_ids,
             elapsed,
             live.then(Local::now),
         )
-        .filter(|cell| self.local_settings.transcript_mode.is_owned() || cell.has_timing())
+        .filter(|cell| self.local_settings.transcript_mode.is_owned() || cell.has_timing())?;
+        #[cfg(windows)]
+        let cell = if let Some(throughput) = turn
+            .duration_ms
+            .and_then(|duration| u64::try_from(duration).ok())
+            .map(Duration::from_millis)
+            .or(elapsed)
+            .and_then(|elapsed| {
+                self.turn_lifecycle
+                    .turn_throughput
+                    .summary(&turn.id, elapsed)
+            }) {
+            cell.with_turn_throughput(throughput)
+        } else {
+            cell
+        };
+        Some(cell)
     }
 }

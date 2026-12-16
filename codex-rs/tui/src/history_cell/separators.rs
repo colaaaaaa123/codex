@@ -2,6 +2,8 @@
 
 use super::*;
 use crate::clock_format::ClockFormat;
+#[cfg(windows)]
+use crate::token_usage::TurnThroughput;
 use chrono::DateTime;
 use chrono::Datelike;
 use chrono::Local;
@@ -21,6 +23,8 @@ use std::collections::HashMap;
 pub struct FinalMessageSeparator {
     pub(crate) turn_id: Option<String>,
     elapsed_seconds: Option<u64>,
+    #[cfg(windows)]
+    turn_throughput: Option<TurnThroughput>,
     runtime_metrics: Option<RuntimeMetricsSummary>,
     completed_at: Option<DateTime<Local>>,
     display_date: NaiveDate,
@@ -70,6 +74,8 @@ impl FinalMessageSeparator {
         Self {
             turn_id: None,
             elapsed_seconds,
+            #[cfg(windows)]
+            turn_throughput: None,
             runtime_metrics,
             completed_at: None,
             display_date: Local::now().date_naive(),
@@ -92,6 +98,12 @@ impl FinalMessageSeparator {
         runtime_metrics: Option<RuntimeMetricsSummary>,
     ) -> Self {
         self.runtime_metrics = runtime_metrics;
+        self
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn with_turn_throughput(mut self, throughput: TurnThroughput) -> Self {
+        self.turn_throughput = Some(throughput);
         self
     }
 
@@ -133,6 +145,10 @@ impl FinalMessageSeparator {
                 completed_at.format(date_format),
                 completed_at.format(self.clock_format.time_format()),
             ));
+        }
+        #[cfg(windows)]
+        if let Some(throughput) = self.turn_throughput {
+            label_parts.push(throughput.to_string());
         }
         if let Some(metrics_label) = self.runtime_metrics.and_then(runtime_metrics_label) {
             label_parts.push(metrics_label);

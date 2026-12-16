@@ -5,6 +5,7 @@ use super::super::rmcp_client::remote_aware_environment_id;
 use super::super::rmcp_client::remote_aware_stdio_server_bin;
 use codex_core::TurnInputRequest;
 use codex_features::Feature;
+use codex_protocol::models::VIEW_IMAGE_TOOL_NAME;
 use codex_protocol::openai_models::ToolMode;
 use codex_protocol::protocol::EventMsg;
 use codex_protocol::protocol::Op;
@@ -78,7 +79,7 @@ async fn catalog_namespace_prefixes_follow_the_selected_model(
                     serde_json::from_value(json!({
                         "description_prefix_budget_bytes": limit,
                         "functions_namespace_functions_description_prefixes": {
-                            "exec": format!(" {}{extra} ", "é".repeat(254)), "view_image": "v"
+                            "exec": format!(" {}{extra} ", "é".repeat(254)), (VIEW_IMAGE_TOOL_NAME): "v"
                         },
                         "indirect_description_prefixes": {
                             "namespaces": {"mcp__reports_one": "m"},
@@ -111,7 +112,7 @@ async fn catalog_namespace_prefixes_follow_the_selected_model(
             model.model_messages.as_mut().expect("model messages").tools = Some(
                 serde_json::from_value(json!({
                     "functions_namespace_functions_description_prefixes": if slug == "gpt-5.5" {
-                        json!({"exec": "Exec guidance.", "view_image": "Image guidance.",
+                        json!({"exec": "Exec guidance.", (VIEW_IMAGE_TOOL_NAME): "Image guidance.",
                             "list_agents": "Wrong namespace.", "echo": "Wrong namespace."})
                     } else { json!({}) },
                     "indirect_description_prefixes": {
@@ -135,7 +136,8 @@ const descriptions = ["view_image", "collaboration__list_agents", "mcp__reports_
 const report = await tools.mcp__reports_one__echo({message: "ping"});
 const agents = await tools.collaboration__list_agents({});
 text({descriptions, echo: report.structuredContent.echo, agent: agents.agents[0].agent_name});
-"#;
+"#
+    .replace("view_image", VIEW_IMAGE_TOOL_NAME);
     let mock = responses::mount_sse_sequence(
         &server,
         [
@@ -153,7 +155,7 @@ text({descriptions, echo: report.structuredContent.echo, agent: agents.agents[0]
             }
             responses.extend([
                 responses::sse(vec![
-                    responses::ev_custom_tool_call(run, "exec", script),
+                    responses::ev_custom_tool_call(run, "exec", &script),
                     responses::ev_completed(run),
                 ]),
                 responses::sse(vec![
@@ -213,7 +215,7 @@ text({descriptions, echo: report.structuredContent.echo, agent: agents.agents[0]
         );
         if index == 0 {
             for tool in &mut tools {
-                if tool["name"] == "view_image" {
+                if tool["name"] == VIEW_IMAGE_TOOL_NAME {
                     tool["description"] = json!(
                         tool["description"]
                             .as_str()

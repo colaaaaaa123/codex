@@ -36,6 +36,7 @@ use codex_protocol::mcp::ClientMcpExtensions;
 use codex_protocol::models::ContentItem;
 use codex_protocol::models::PermissionProfile;
 use codex_protocol::models::ResponseItem;
+use codex_protocol::models::VIEW_IMAGE_TOOL_NAME;
 use codex_protocol::openai_models::ApplyPatchToolType;
 use codex_protocol::openai_models::ApprovalMessages;
 use codex_protocol::openai_models::CodeModeToolMessages;
@@ -1787,7 +1788,7 @@ async fn captured_model_enables_and_executes_code_mode() -> Result<()> {
             paused_response("resp-a", "pause-a"),
             sse(vec![
                 ev_response_created("resp-b"),
-                ev_custom_tool_call("code-b", "exec", "const result = await tools.view_image({path: 'step.png', detail: 'original'}); image(result)"),
+                ev_custom_tool_call("code-b", "exec", &format!("const result = await tools.{VIEW_IMAGE_TOOL_NAME}({{path: 'step.png', detail: 'original'}}); image(result)")),
                 ev_completed("resp-b"),
             ]),
             sse_completed("resp-b-result"),

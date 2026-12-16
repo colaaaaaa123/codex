@@ -785,11 +785,16 @@ async fn review_uses_updated_turn_permissions_and_approval_policy() {
             .any(|text| text.contains("PARENT MODEL ONLY")),
         "review should not inherit the parent model's token-budget defaults"
     );
+    let expected_permission = if cfg!(windows) && !core_test_support::is_remote_test_environment() {
+        "<permission>full-access</permission>"
+    } else {
+        "<permission_profile type=\"disabled\">"
+    };
     assert!(
         request
             .message_input_texts("user")
             .iter()
-            .any(|text| text.contains("<permission_profile type=\"disabled\">")),
+            .any(|text| text.contains(expected_permission)),
         "review should use the updated permission profile"
     );
     let review_thread_id = request.body_json()["client_metadata"]["thread_id"]

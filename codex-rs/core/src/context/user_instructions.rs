@@ -7,6 +7,7 @@ use codex_protocol::models::input_text;
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct UserInstructions {
     pub(crate) directory: Option<String>,
+    pub(crate) preamble: Option<String>,
     pub(crate) text: String,
 }
 
@@ -37,6 +38,14 @@ impl ContextualUserFragment for UserInstructions {
             .as_ref()
             .map(|directory| format!(" for {directory}"))
             .unwrap_or_default();
-        input_text(format!("{directory}\n\n<INSTRUCTIONS>\n{}\n", self.text))
+        let preamble = self
+            .preamble
+            .as_ref()
+            .map(|preamble| format!("\n\n{preamble}"))
+            .unwrap_or_default();
+        input_text(format!(
+            "{directory}{preamble}\n\n<INSTRUCTIONS>\n{}\n",
+            self.text
+        ))
     }
 }

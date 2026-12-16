@@ -1,5 +1,6 @@
 //! Ephemeral OpenAI runtimes: composite registration and per-request assertions.
 
+mod account_installation_id;
 mod actor;
 mod auth;
 mod binding;
@@ -20,6 +21,8 @@ pub use bootstrap::RuntimeRegistrationRequest;
 pub use bootstrap::RuntimeRegistrationResponse;
 pub use bootstrap::RuntimeRole;
 pub use codex_http_client::is_openai_api_url;
+
+pub use account_installation_id::installation_id_for_auth;
 
 pub use auth::RuntimeAuth;
 pub use binding::RuntimeAuthBinding;

@@ -1,6 +1,6 @@
 //! Select the standalone search instructions for the current step's model.
 
-// Keep examples and usage hints for these models, including provider-qualified IDs.
+// Use the standard description for these models, including provider-qualified IDs.
 const STANDARD_PROMPT_MODELS: &[&str] = &[
     "gpt-5.6-luna",
     "gpt-5.6-sol",
@@ -17,9 +17,10 @@ pub(crate) fn web_run_description(
     supports_literature_search: bool,
 ) -> &'static str {
     let slug = model_slug.unwrap_or_default();
-    if STANDARD_PROMPT_MODELS
-        .iter()
-        .any(|&name| slug.contains(name))
+    if cfg!(windows)
+        || STANDARD_PROMPT_MODELS
+            .iter()
+            .any(|&name| slug.contains(name))
     {
         return include_str!("../web_run_description.md");
     }

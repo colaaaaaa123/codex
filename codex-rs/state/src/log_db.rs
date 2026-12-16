@@ -1,9 +1,10 @@
-//! Tracing log export into the local SQLite log database.
+//! Tracing log export into the local SQLite log store.
 //!
 //! This module provides a `tracing_subscriber::Layer` that captures events,
 //! formats each one into a `LogEntry`, and sends entries to a bounded background
-//! queue. The background task inserts into the dedicated `logs` SQLite database
-//! in batches to keep logging overhead low.
+//! queue. The background task inserts into the `logs` SQLite database in batches
+//! to keep logging overhead low. On Windows, that database is process-local and
+//! remains entirely in memory.
 //! SQLx events are excluded so database writes cannot generate more writes.
 //! Flush failures go to the supplied failure reporter without re-entering tracing.
 //!
@@ -81,7 +82,7 @@ pub fn default_filter() -> Targets {
         .with_target("codex_api::responses_websocket_timing", LevelFilter::OFF)
         .with_target("codex_core::post_sampling_token_estimate", LevelFilter::OFF)
         // Full model request bodies and streamed response payloads overwhelm the
-        // SQLite log database, but remain available to explicit TRACE subscribers.
+        // SQLite log store, but remain available to explicit TRACE subscribers.
         .with_target("codex_http_client::transport", LevelFilter::DEBUG)
         .with_target("codex_api::sse", LevelFilter::DEBUG)
         // Per-chunk streaming traces otherwise flood the bounded SQLite log queue.

@@ -41,6 +41,7 @@ use codex_protocol::models::FunctionCallOutputPayload;
 use codex_protocol::models::ImageReference;
 use codex_protocol::models::ResponseInputItem;
 use codex_protocol::models::ResponseItem;
+use codex_protocol::models::VIEW_IMAGE_TOOL_NAME;
 use codex_protocol::protocol::EventMsg;
 use codex_protocol::protocol::ImageGenerationBeginEvent;
 use codex_protocol::protocol::ImageGenerationEndEvent;
@@ -812,16 +813,17 @@ fn imagegen_tool_spec(gif_enabled: bool, per_environment_context: bool) -> ToolS
             input_schema.insert(key.to_string(), value);
         }
     }
+    let mut description = IMAGEGEN_DESCRIPTION.replace("view_image", VIEW_IMAGE_TOOL_NAME);
+    if gif_enabled {
+        description.push('\n');
+        description.push_str(IMAGEGEN_GIF_DESCRIPTION);
+    }
     ToolSpec::Namespace(ResponsesApiNamespace {
         name: IMAGE_GEN_NAMESPACE.to_string(),
         description: default_namespace_description(IMAGE_GEN_NAMESPACE),
         tools: vec![ResponsesApiNamespaceTool::Function(ResponsesApiTool {
             name: IMAGEGEN_TOOL_NAME.to_string(),
-            description: if gif_enabled {
-                format!("{IMAGEGEN_DESCRIPTION}\n{IMAGEGEN_GIF_DESCRIPTION}")
-            } else {
-                IMAGEGEN_DESCRIPTION.to_string()
-            },
+            description,
             strict: false,
             parameters: parse_tool_input_schema(&Value::Object(input_schema))
                 .unwrap_or_else(|err| panic!("imagegen input schema should parse: {err}")),

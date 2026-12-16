@@ -673,6 +673,7 @@ fn legacy_checkpoint_rollback_keeps_answers_before_a_same_turn_steer() {
 fn conversation_history_snapshot_excludes_contextual_user_messages() {
     let contextual_message = crate::context::ContextualUserFragment::into(UserInstructions {
         directory: None,
+        preamble: None,
         text: "Follow the repository instructions.".to_string(),
     });
     let user_message = user_input_text_msg("Review this repository.");
@@ -802,6 +803,7 @@ impl WorldStateSection for TestWorldStateSection {
             Some(current),
             vec![WorldStateUpdate::fragment(UserInstructions {
                 directory: None,
+                preamble: None,
                 text: text.to_string(),
             })],
         )
@@ -878,6 +880,7 @@ fn world_state_transitions_persist_changed_state_and_skip_unchanged_state() {
 fn world_state_reconciles_matching_legacy_history_once() {
     let item = crate::context::ContextualUserFragment::into(UserInstructions {
         directory: None,
+        preamble: None,
         text: "legacy".to_string(),
     });
     let mut history = create_history_with_items(vec![item]);

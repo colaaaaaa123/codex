@@ -856,6 +856,13 @@ impl EventProcessor for EventProcessorWithJsonOutput {
         collected.status
     }
 
+    fn reset_turn(&mut self) {
+        self.last_critical_error = None;
+        self.final_message = None;
+        self.last_agent_message_id = None;
+        self.emit_final_message_on_shutdown = false;
+    }
+
     fn print_final_output(&mut self, output: Option<BoundOutput>) -> anyhow::Result<()> {
         if self.emit_final_message_on_shutdown
             && let (Some(path), Some(file)) = (self.last_message_path.as_deref(), output)

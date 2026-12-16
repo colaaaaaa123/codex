@@ -1812,6 +1812,11 @@ fn add_core_utility_tools(
 
     if features.enabled(Feature::ViewImage) {
         registry.add(ViewImageHandler::new(ViewImageToolOptions {
+            supports_audio: cfg!(windows)
+                && context
+                    .model_info
+                    .input_modalities
+                    .contains(&InputModality::Audio),
             can_request_original_image_detail: can_request_original_image_detail(
                 context.model_info,
             ),

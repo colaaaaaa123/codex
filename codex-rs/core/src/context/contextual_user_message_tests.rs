@@ -46,6 +46,7 @@ fn renders_agents_instructions_with_legacy_directory_header() {
     assert_eq!(
         UserInstructions {
             directory: Some("/tmp".to_string()),
+            preamble: None,
             text: "body".to_string(),
         }
         .render()
@@ -59,6 +60,7 @@ fn renders_agents_instructions_without_directory_header() {
     assert_eq!(
         UserInstructions {
             directory: None,
+            preamble: None,
             text: "body".to_string(),
         }
         .render()

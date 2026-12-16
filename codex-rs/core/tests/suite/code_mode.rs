@@ -61,6 +61,7 @@ use codex_protocol::models::ImageDetail;
 use codex_protocol::models::ImageReference;
 use codex_protocol::models::PermissionProfile;
 use codex_protocol::models::ResponseItem;
+use codex_protocol::models::VIEW_IMAGE_TOOL_NAME;
 use codex_protocol::openai_models::InputModality;
 use codex_protocol::openai_models::ToolMode;
 use codex_protocol::permissions::NetworkSandboxPolicy;
@@ -7276,7 +7277,7 @@ async fn code_mode_view_image_rejects_invalid_file_without_exposing_contents() -
     let (_test, second_mock) = run_code_mode_turn_with_builder(
         &server,
         "use exec to call view_image on a non-image file",
-        r#"await tools.view_image({ path: "not-an-image.txt" });"#,
+        &format!(r#"await tools.{VIEW_IMAGE_TOOL_NAME}({{ path: "not-an-image.txt" }});"#),
         builder,
     )
     .await?;
@@ -7349,7 +7350,7 @@ async fn code_mode_can_use_view_image_result_with_image_helper(
     };
     let code = format!(
         r#"
-const out = await tools.view_image({{ path: {image_path_json}, detail: "original" }});
+const out = await tools.{VIEW_IMAGE_TOOL_NAME}({{ path: {image_path_json}, detail: "original" }});
 const keys = Object.keys(out).sort();
 if (JSON.stringify(keys) !== JSON.stringify({expected_output_keys})) {{
   throw new Error(`unexpected view_image output keys: ${{JSON.stringify(keys)}}`);
@@ -8872,10 +8873,11 @@ async fn code_mode_exports_all_tools_metadata_for_builtin_tools() -> Result<()> 
     let code = r#"
 const tool = ALL_TOOLS.find(({ name }) => name === "view_image");
 text(JSON.stringify(tool));
-"#;
+"#
+    .replace("view_image", VIEW_IMAGE_TOOL_NAME);
 
     let (_test, second_mock) =
-        run_code_mode_turn(&server, "use exec to inspect ALL_TOOLS", code).await?;
+        run_code_mode_turn(&server, "use exec to inspect ALL_TOOLS", &code).await?;
 
     let req = second_mock.single_request();
     let (output, success) = custom_tool_output_body_and_success(&req, "call-1");
@@ -8892,8 +8894,8 @@ text(JSON.stringify(tool));
     assert_eq!(
         parsed,
         serde_json::json!({
-            "name": "view_image",
-            "description": "View a local image file from the filesystem when visual inspection is needed. Use this for images already available on disk.\n\nexec tool declaration:\n```ts\ndeclare const tools: { view_image(args: {\n  // Local filesystem path to an image file.\n  path: string;\n}): Promise<{\n  // Image detail hint returned by view_image. Returns `high` for default resized behavior or `original` when original resolution is preserved.\n  detail: \"high\" | \"original\";\n  // Data URL for the loaded image.\n  image_url: string;\n}>; };\n```",
+            "name": VIEW_IMAGE_TOOL_NAME,
+            "description": "View a local image file from the filesystem when visual inspection is needed. Use this for images already available on disk.\n\nexec tool declaration:\n```ts\ndeclare const tools: { view_image(args: {\n  // Local filesystem path to an image file.\n  path: string;\n}): Promise<{\n  // Image detail hint returned by view_image. Returns `high` for default resized behavior or `original` when original resolution is preserved.\n  detail: \"high\" | \"original\";\n  // Data URL for the loaded image.\n  image_url: string;\n}>; };\n```".replace("view_image", VIEW_IMAGE_TOOL_NAME),
         })
     );
 
@@ -9395,7 +9397,7 @@ text(
     recoveredFromInvalidArguments: errors.length === 2,
   })
 );
-"#;
+"#.replace("view_image", VIEW_IMAGE_TOOL_NAME);
 
     responses::mount_sse_once(
         &server,
@@ -9412,7 +9414,7 @@ text(
         &server,
         sse(vec![
             ev_response_created("resp-1"),
-            ev_custom_tool_call("call-1", "exec", code),
+            ev_custom_tool_call("call-1", "exec", &code),
             ev_completed("resp-1"),
         ]),
     )

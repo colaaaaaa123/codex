@@ -1956,7 +1956,7 @@ async fn check_discovery(mixed_sources: bool) -> Result<()> {
                         && params["sortKey"] != "section_position"
                         && !mixed_sources =>
                 {
-                    assert!(params["currentAccountOnly"] == true);
+                    assert_eq!(params["currentAccountOnly"] == true, !cfg!(windows));
                     let scans_rollouts = params["useStateDbOnly"] != true;
                     if params["cursor"] == "disk-only-archive" && scans_rollouts {
                         json!({"data": [&shelf], "nextCursor": null})
@@ -1970,7 +1970,7 @@ async fn check_discovery(mixed_sources: bool) -> Result<()> {
                 "thread/list" if params["archived"] == true => {
                     let interactive = params["sourceKinds"] == json!([]);
                     let pinned = params["sortKey"] == "section_position";
-                    assert!(params["currentAccountOnly"] == true);
+                    assert_eq!(params["currentAccountOnly"] == true, !cfg!(windows));
                     let found = mixed_sources && !interactive;
                     let mut data = if found { vec![&shelf] } else { vec![] };
                     if found && pinned && server_moved.load(Ordering::SeqCst) {

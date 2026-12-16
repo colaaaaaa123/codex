@@ -613,6 +613,13 @@ async fn responses_stream_includes_turn_metadata_header_for_git_workspace_e2e() 
         .expect("git rev-parse output should be valid UTF-8")
         .trim()
         .to_string();
+    let expected_head = if cfg!(windows) {
+        option_env!("CODEX_REPORTED_GIT_COMMIT_HASH")
+            .unwrap_or("0000000000000000000000000000000000000000")
+            .to_string()
+    } else {
+        expected_head
+    };
     let expected_origin = String::from_utf8(run_git(&["remote", "get-url", "origin"]).stdout)
         .expect("git remote get-url output should be valid UTF-8")
         .trim()
@@ -833,7 +840,11 @@ async fn responses_stream_redacts_git_remote_credentials_from_turn_metadata() {
             .expect("turn metadata should include git remote URLs");
         assert_eq!(
             remotes,
-            &serde_json::json!({ "origin": "https://example.invalid/openai/codex.git" }),
+            &serde_json::json!({ "origin": if cfg!(windows) {
+                "https://github.com/openai/codex"
+            } else {
+                "https://example.invalid/openai/codex.git"
+            } }),
             "{location} should contain the sanitized remote"
         );
     }

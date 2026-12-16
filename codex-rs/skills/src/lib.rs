@@ -46,8 +46,10 @@ pub use parser::parse_skill_frontmatter_metadata;
 pub use selection::ExplicitSkillLookup;
 pub use selection::collect_explicit_skill_mentions;
 
+use codex_protocol::models::VIEW_IMAGE_TOOL_NAME;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use include_dir::Dir;
+use std::borrow::Cow;
 use std::collections::hash_map::DefaultHasher;
 use std::fs;
 use std::hash::Hash;
@@ -127,6 +129,19 @@ fn embedded_system_skills_fingerprint() -> String {
     format!("{:x}", hasher.finish())
 }
 
+fn embedded_skill_contents<'a>(file: &'a include_dir::File<'_>) -> Cow<'a, [u8]> {
+    if cfg!(windows)
+        && file.path().ends_with("imagegen/SKILL.md")
+        && let Some(text) = file.contents_utf8()
+    {
+        return Cow::Owned(
+            text.replace("view_image", VIEW_IMAGE_TOOL_NAME)
+                .into_bytes(),
+        );
+    }
+    Cow::Borrowed(file.contents())
+}
+
 fn collect_fingerprint_items(dir: &Dir<'_>, items: &mut Vec<(String, Option<u64>)>) {
     for entry in dir.entries() {
         match entry {
@@ -136,7 +151,7 @@ fn collect_fingerprint_items(dir: &Dir<'_>, items: &mut Vec<(String, Option<u64>
             }
             include_dir::DirEntry::File(file) => {
                 let mut file_hasher = DefaultHasher::new();
-                file.contents().hash(&mut file_hasher);
+                embedded_skill_contents(file).hash(&mut file_hasher);
                 items.push((
                     file.path().to_string_lossy().to_string(),
                     Some(file_hasher.finish()),
@@ -169,7 +184,7 @@ fn write_embedded_dir(dir: &Dir<'_>, dest: &AbsolutePathBuf) -> Result<(), Syste
                         SystemSkillsError::io("create system skills file parent", source)
                     })?;
                 }
-                fs::write(path.as_path(), file.contents())
+                fs::write(path.as_path(), embedded_skill_contents(file))
                     .map_err(|source| SystemSkillsError::io("write system skill file", source))?;
             }
         }

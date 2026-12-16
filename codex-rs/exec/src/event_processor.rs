@@ -35,6 +35,9 @@ pub(crate) trait EventProcessor {
     /// Handle a local exec warning that is not represented as an app-server notification.
     fn process_warning(&mut self, message: String) -> CodexStatus;
 
+    /// Forget the ended turn's result before exec starts another turn in the same run.
+    fn reset_turn(&mut self);
+
     fn print_final_output(&mut self, output: Option<BoundOutput>) -> anyhow::Result<()>;
 }
 

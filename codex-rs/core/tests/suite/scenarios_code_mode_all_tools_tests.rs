@@ -75,13 +75,14 @@ async fn code_mode_all_tools_schema(
                 ev_custom_tool_call(
                     "catalog",
                     "exec",
-                    r#"
+                    &r#"
 const names = ["view_image", "apply_patch", "mcp__catalog__echo", "exec_command", "write_stdin"];
 const entries = names.map(name => ALL_TOOLS.find(tool => tool.name === name));
 text(JSON.stringify(entries, null, 2));
 const echo = entries[2];
 text({echo: (await tools[echo.name]({message: "catalog works"})).structuredContent.echo});
-"#,
+"#
+                    .replace("view_image", VIEW_IMAGE_TOOL_NAME),
                 ),
                 ev_completed("catalog-response"),
             ]),
@@ -115,7 +116,7 @@ text({echo: (await tools[echo.name]({message: "catalog works"})).structuredConte
         .find_map(|text| serde_json::from_str::<Vec<serde_json::Value>>(text).ok())
         .context("catalog entries")?;
     let names = [
-        "view_image",
+        VIEW_IMAGE_TOOL_NAME,
         "apply_patch",
         "mcp__catalog__echo",
         "exec_command",

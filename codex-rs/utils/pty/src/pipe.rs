@@ -174,8 +174,9 @@ async fn spawn_process_with_stdin_mode(
             PipeStdinMode::Null => ChildStdin::Null,
         });
 
+    // Under an outer job that allows breakaway, such as Node's, MSYS children leave every job.
     #[cfg(windows)]
-    let job = crate::win::JobObject::create().map(Arc::new);
+    let job = crate::win::JobObject::create_without_breakaway().map(Arc::new);
     #[cfg(target_os = "linux")]
     let mut child =
         match crate::spawn_helper::spawn(&command, crate::spawn_helper::Setup::Pipe).await? {

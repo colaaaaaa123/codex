@@ -314,7 +314,12 @@ async fn cold_root_resume_restores_agent_identity_and_role_on_followup() -> Resu
     .await;
     assert!(initial_child.body_contains_text(INITIAL_TASK));
     assert!(initial_child.body_contains_text(ROLE_DEVELOPER_INSTRUCTIONS));
-    assert!(initial_child.body_contains_text("<permission_profile type=\"disabled\">"));
+    let expected_permission = if cfg!(windows) && !core_test_support::is_remote_test_environment() {
+        "<permission>full-access</permission>"
+    } else {
+        "<permission_profile type=\"disabled\">"
+    };
+    assert!(initial_child.body_contains_text(expected_permission));
     assert!(!initial_child.body_contains_text(SUBAGENT_DEVELOPER_INSTRUCTIONS));
     assert_eq!(
         worker_thread.config().await.model_provider,
@@ -600,7 +605,7 @@ openai_base_url = "{redirected_base_url}"
     let followup = followup_child_request.single_request();
     assert!(followup.body_contains_text(FOLLOWUP_TASK));
     assert!(followup.body_contains_text(ROLE_DEVELOPER_INSTRUCTIONS));
-    assert!(followup.body_contains_text("<permission_profile type=\"disabled\">"));
+    assert!(followup.body_contains_text(expected_permission));
     assert!(!followup.body_contains_text(SUBAGENT_DEVELOPER_INSTRUCTIONS));
     // The worker is loaded again, while its alphabetically earlier sibling remains unloaded.
     mount_sse_once(

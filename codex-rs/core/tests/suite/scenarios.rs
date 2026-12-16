@@ -81,6 +81,7 @@ use codex_protocol::models::ImageReference;
 use codex_protocol::models::PermissionProfile;
 use codex_protocol::models::PermissionProfileSnapshot;
 use codex_protocol::models::ResponseItem;
+use codex_protocol::models::VIEW_IMAGE_TOOL_NAME;
 use codex_protocol::openai_models::AsyncCompactionMessages;
 use codex_protocol::openai_models::CodeModeToolMessages;
 use codex_protocol::openai_models::InputModality;
@@ -2881,7 +2882,7 @@ text(`MCP: ${ping.structuredContent?.echo ?? "missing"}`);"#,
                 ev_custom_tool_call(
                     "image-call",
                     "exec",
-                    "image(await tools.view_image({ path: \"release/settings.png\", detail: \"original\" }));",
+                    &format!(r#"image(await tools.{VIEW_IMAGE_TOOL_NAME}({{ path: "release/settings.png", detail: "original" }}));"#),
                 ),
                 ev_completed("image-response"),
             ]),
@@ -5566,9 +5567,10 @@ async fn astra_async_compaction_preserves_exec_catalog(change: ExecCatalogRefres
             _ => None,
         })
         .expect("adopted full checkpoint");
+    let image_tool_path = format!("/exec/Tool: tools.{VIEW_IMAGE_TOOL_NAME}");
     let changed_hashes: &[&str] = match change {
         ExecCatalogRefresh::Hybrid => &["/functions.exec"],
-        ExecCatalogRefresh::Metadata => &["/tools/functions.exec", "/exec/Tool: tools.view_image"],
+        ExecCatalogRefresh::Metadata => &["/tools/functions.exec", &image_tool_path],
     };
     for path in changed_hashes {
         let live = history[..adoption_index]
@@ -5610,7 +5612,7 @@ async fn astra_async_compaction_preserves_exec_catalog(change: ExecCatalogRefres
         assert!(live_description.starts_with("Previous exec instructions."));
         assert!(
             live_description
-                .split_once("### `view_image`\n")
+                .split_once(&format!("### `{VIEW_IMAGE_TOOL_NAME}`\n"))
                 .and_then(|(_, tool)| tool.split("\n### ").next())
                 .is_some_and(|tool| tool.contains("detail?: \"high\" | \"original\""))
         );

@@ -18,6 +18,7 @@ use codex_protocol::ThreadId;
 use codex_protocol::config_types::WebSearchMode;
 use codex_protocol::dynamic_tools::DynamicToolSpec;
 use codex_protocol::error::CodexErrorDetails;
+use codex_protocol::models::VIEW_IMAGE_TOOL_NAME;
 use codex_protocol::openai_models::ApplyPatchToolType;
 use codex_protocol::openai_models::ConfigShellToolType;
 use codex_protocol::openai_models::InputModality;
@@ -671,7 +672,7 @@ async fn reviewer_tool_policy_exclude_optional_core_tools() {
             .iter()
             .map(codex_tools::ToolSpec::name)
             .collect::<Vec<_>>(),
-        vec!["exec_command", "write_stdin", "view_image"]
+        vec!["exec_command", "write_stdin", VIEW_IMAGE_TOOL_NAME]
     );
 }
 
@@ -728,7 +729,7 @@ async fn reviewer_tool_policy_respect_managed_shell_restrictions() {
             vec![
                 codex_code_mode::PUBLIC_TOOL_NAME,
                 codex_code_mode::WAIT_TOOL_NAME,
-                "view_image",
+                VIEW_IMAGE_TOOL_NAME,
             ],
             "disabled feature: {disabled_feature:?}, shell type: {shell_type:?}"
         );
@@ -806,7 +807,7 @@ async fn reviewer_tool_policy_require_managed_secondary_environments() {
                 "environment_info",
                 "exec_command",
                 "write_stdin",
-                "view_image",
+                VIEW_IMAGE_TOOL_NAME,
             ],
         ),
         (external.clone(), true, vec!["environment_info"]),
@@ -1336,7 +1337,7 @@ async fn multiple_environments_expose_environment_selectors(per_environment: boo
         })
         .await;
         assert!(plan.has_terminal_controls);
-        for name in ["exec_command", "view_image", "permissions"] {
+        for name in ["exec_command", VIEW_IMAGE_TOOL_NAME, "permissions"] {
             let tool = match plan.visible_spec(name) {
                 ToolSpec::Function(tool) => tool,
                 ToolSpec::Namespace(namespace) => {
@@ -1416,7 +1417,7 @@ async fn environment_tools_follow_the_step_context() {
         &Default::default(),
     ));
 
-    plan.assert_visible_contains(&["exec_command", "apply_patch", "view_image"]);
+    plan.assert_visible_contains(&["exec_command", "apply_patch", VIEW_IMAGE_TOOL_NAME]);
 }
 
 #[tokio::test]

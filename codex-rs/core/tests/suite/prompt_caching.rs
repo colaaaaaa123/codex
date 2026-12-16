@@ -18,6 +18,7 @@ use codex_protocol::config_types::ReasoningSummary;
 use codex_protocol::config_types::Settings;
 use codex_protocol::config_types::WebSearchMode;
 use codex_protocol::models::PermissionProfile;
+use codex_protocol::models::VIEW_IMAGE_TOOL_NAME;
 use codex_protocol::openai_models::ModelsResponse;
 use codex_protocol::openai_models::ReasoningEffort;
 use codex_protocol::permissions::NetworkSandboxPolicy;
@@ -273,7 +274,7 @@ async fn prompt_tools_are_consistent_across_requests(
     }
     expected_tools_names.extend([
         "apply_patch",
-        "view_image",
+        VIEW_IMAGE_TOOL_NAME,
         "list_agent_models",
         "tool_search",
         "web_search",
@@ -1168,10 +1169,13 @@ async fn send_user_turn_with_changes_sends_environment_context() -> anyhow::Resu
         .as_str()
         .expect("environment context text");
     assert_env_context_fragment(expected_env_update_text);
+    let expected_permission = if cfg!(windows) {
+        "<permission>full-access</permission>"
+    } else {
+        "<permission_profile type=\"disabled\"><file_system type=\"unrestricted\" /></permission_profile>"
+    };
     assert!(
-        expected_env_update_text.contains(
-            "<permission_profile type=\"disabled\"><file_system type=\"unrestricted\" /></permission_profile>",
-        ),
+        expected_env_update_text.contains(expected_permission),
         "expected disabled filesystem profile in environment context: {expected_env_update_text}"
     );
     let expected_user_message_2 = text_user_input("hello 2".to_string());

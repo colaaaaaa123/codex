@@ -6,6 +6,9 @@ use std::time::Instant;
 
 use codex_utils_sleep_inhibitor::SleepInhibitor;
 
+#[cfg(windows)]
+use crate::token_usage::TurnThroughputState;
+
 /// State of the interrupt-and-send hint in the last terminal frame.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum SteerHint {
@@ -35,6 +38,8 @@ pub(super) struct TurnLifecycleState {
     pub(super) rendered_completion_turn_ids: HashMap<String, bool>,
     pub(super) generated_images: crate::history_cell::PendingGeneratedImages,
     pub(super) goal_status_active_turn_started_at: Option<Instant>,
+    #[cfg(windows)]
+    pub(super) turn_throughput: TurnThroughputState,
 }
 
 impl TurnLifecycleState {
@@ -54,6 +59,8 @@ impl TurnLifecycleState {
             rendered_completion_turn_ids: HashMap::new(),
             generated_images: Default::default(),
             goal_status_active_turn_started_at: None,
+            #[cfg(windows)]
+            turn_throughput: TurnThroughputState::default(),
         }
     }
 
@@ -73,6 +80,8 @@ impl TurnLifecycleState {
         self.sleep_item_id = None;
         self.running_from_history = false;
         self.goal_status_active_turn_started_at = None;
+        #[cfg(windows)]
+        self.turn_throughput.clear();
         self.sleep_inhibitor
             .set_turn_running(/*turn_running*/ false);
     }

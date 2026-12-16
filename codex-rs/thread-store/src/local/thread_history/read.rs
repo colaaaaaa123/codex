@@ -135,6 +135,11 @@ pub(in crate::local) async fn list_turns(
     )
     .await?;
     validate_page_size(params.page_size)?;
+    super::super::thread_history_materialization::materialize_history_page_for_read(
+        store,
+        params.thread_id,
+    )
+    .await;
     let pool = store.thread_history_db().await?;
     let mut lineage = LineageWalk::for_history_page(store, params.thread_id);
     let page_options = TurnReadOptions {
@@ -232,6 +237,11 @@ pub(in crate::local) async fn list_items(
         params.sort_direction = crate::SortDirection::Asc;
     }
     validate_page_size(params.page_size)?;
+    super::super::thread_history_materialization::materialize_history_page_for_read(
+        store,
+        params.thread_id,
+    )
+    .await;
     let pool = store.thread_history_db().await?;
     let mut lineage = LineageWalk::for_history_page(store, params.thread_id);
     let page = page_item_rows(pool, &mut lineage, &params).await?;

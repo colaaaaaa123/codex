@@ -65,6 +65,7 @@ use codex_protocol::models::PermissionProfile;
 use codex_protocol::models::PermissionProfileSnapshot;
 use codex_protocol::models::ResponseItem;
 use codex_protocol::models::SandboxPermissions;
+use codex_protocol::models::VIEW_IMAGE_TOOL_NAME;
 use codex_protocol::models::input_text;
 use codex_protocol::openai_models::GuardianModelPolicy;
 use codex_protocol::openai_models::GuardianReviewMode;
@@ -2238,7 +2239,12 @@ async fn pending_attachment_installs_configuration_before_waiting_turn_resumes()
     .await;
     let empty_requests = response_mock.requests();
     let first_tool_names = tool_names(&empty_requests[0].body_json());
-    for tool in ["exec_command", "write_stdin", "apply_patch", "view_image"] {
+    for tool in [
+        "exec_command",
+        "write_stdin",
+        "apply_patch",
+        VIEW_IMAGE_TOOL_NAME,
+    ] {
         assert!(
             first_tool_names.contains(&tool.to_string()),
             "missing tool: {tool}"
